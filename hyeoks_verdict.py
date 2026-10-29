@@ -813,6 +813,81 @@ def git_contains(code_sha, boundary, repo=None):
     return {0: True, 1: False}.get(rc)
 
 
+# R1-1c 증거 적재 (2026-10-30). 맞지 않거나 읽을 수 없는 증거는 버리고 사유 · 건수만 남긴다.
+# 버린 증거는 bind_policy 에서 receipt_missing · pool_row_missing 으로 닫힌다 — 승인 쪽으로 새지 않는다.
+POOL_REQUIRED = ("date", "channel", "code", "picked", "policy_id", "run_id", "code_sha")
+
+
+def _count(errors, key, n=1):
+    if n:
+        errors[key] = errors.get(key, 0) + n
+
+
+def load_receipts(root=None):
+    """공개 영수증 `<root>/<YYYY-MM-DD>/*.json` 전부. (영수증 목록, {사유: 건수}). `_incidents` 등은 건너뛴다."""
+    import production_receipt as _PR
+    root = root or _PR.RECEIPT_DIR
+    if not os.path.isdir(root):
+        return [], {"receipts_dir_missing": 1}
+    out, errors = [], {}
+    for day in sorted(os.listdir(root)):
+        try:
+            datetime.date.fromisoformat(day)
+        except ValueError:
+            continue
+        recs, broken = _PR.load(day, root)
+        out.extend(recs)
+        _count(errors, "receipt_unreadable", broken)
+    return out, errors
+
+
+def load_pool(pool_dir, index_path=None):
+    """드라이브에서 내려받은 `rank_pool_*.csv.gz` 조각 중 공개 색인 sha256 과 맞는 것만. (행 목록 | None, {사유: 건수}).
+
+    순위 풀은 2026-10-25 부터 드라이브(비공개)에만 있고 창구가 쓰기 전용이라 CI 에서는 받을 수 없다.
+    폴더가 없으면 None — 풀 채널 행은 pool_row_missing 으로 닫힌다."""
+    import csv, gzip, io
+    import private_store as _PS
+    if not pool_dir or not os.path.isdir(pool_dir):
+        return None, {"pool_dir_missing": 1}
+    known = {}
+    for r in _PS.load(index_path):
+        if r.get("kind") == "rank_pool" and r.get("status") in (_PS.DONE, _PS.SEALED):
+            known.setdefault(r.get("name", ""), set()).add(r.get("sha256", ""))
+    rows, errors = [], {}
+    for name in sorted(os.listdir(pool_dir)):
+        if not (name.startswith("rank_pool_") and name.endswith(".csv.gz")):
+            continue
+        with open(os.path.join(pool_dir, name), "rb") as fh:
+            data = fh.read()
+        if name not in known:
+            _count(errors, "pool_unindexed")
+            continue
+        if hashlib.sha256(data).hexdigest() not in known[name]:
+            _count(errors, "pool_sha_mismatch")
+            continue
+        try:
+            reader = csv.DictReader(io.StringIO(gzip.decompress(data).decode("utf-8")))
+            chunk = list(reader)
+        except (OSError, EOFError, UnicodeDecodeError, csv.Error):
+            _count(errors, "pool_unreadable")
+            continue
+        if not set(POOL_REQUIRED) <= set(reader.fieldnames or ()):
+            _count(errors, "pool_header_invalid")
+            continue
+        rows.extend(chunk)
+    return rows, errors
+
+
+def load_policy_evidence(receipts_root=None, pool_dir=None, index_path=None):
+    """결속 증거 묶음 {"receipts", "pool_rows", "errors"}. errors 는 사유별 건수만 — 수익률과 무관하다."""
+    receipts, errors = load_receipts(receipts_root)
+    pool_rows, perr = load_pool(pool_dir, index_path)
+    for k, n in perr.items():
+        _count(errors, k, n)
+    return {"receipts": receipts, "pool_rows": pool_rows, "errors": errors}
+
+
 def bind_policy(rows, receipts, pool_rows, contains):
     """원장 행 번호 → 결속 결과. 판정 대상 채널(확증·탐색·대조군) 행만 다룬다.
 
