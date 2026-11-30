@@ -1,0 +1,57 @@
+{
+ "code_sha": "23bbf1c3",
+ "cycle_date": "2026-11-30",
+ "emitted_at": "2026-11-30T15:10:38.818902+09:00",
+ "fingerprint": "621b6f8f5c6e",
+ "kind": "analyst",
+ "payload": {
+  "excluded": {
+   "invalid_rows": 0,
+   "reasons": {},
+   "theme_money_missing": 0
+  },
+  "expected_state": "reached",
+  "features": {
+   "v1": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 792
+   },
+   "v2": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 792
+   },
+   "v3": {
+    "errors": 0,
+    "measured": true,
+    "out_of_range": 0,
+    "schema_reason": "",
+    "unparsable": 0,
+    "used": 402
+   }
+  },
+  "ledger": {
+   "expected_trade_ids": [
+    "345ccde3c98607f8",
+    "400cfd28483e8406"
+   ],
+   "expected_zero_reason": "",
+   "found_trade_ids": [
+    "345ccde3c98607f8",
+    "400cfd28483e8406"
+   ],
+   "id_hash": "hmac-sha256-16"
+  },
+  "pdf": "HYEOKS_Daily_20261130.pdf",
+  "stage": "final",
+  "telemetry": {
+   "by_feature": {},
+   "gate_blocking_total": 0,
+   "reasons": {},
+   "samples": {}
+  }
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "46363309077"
+}
