@@ -99,6 +99,90 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("실제 장 운영 인증이 아니다", ev["does_not_establish"])
 
 
+class KnownGapTests(unittest.TestCase):
+    """2026-12-02 — 사람이 원인을 확인한 결손(2026-11-09 등)은 '알려진 결손' 으로 남기되 실패 사유에서 뻐다.
+
+    확인된 결손까지 매주 빨간불로 세면 정작 새 결손을 못 본다. 다만 면제는
+    `data/snapshot_watch/known_gaps.csv` 에 적힌 날만이고, 다른 구멍은 그대로 실패다.
+    """
+    W = ("2026-09-07", "2026-09-11")
+    ALL = ["2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11"]
+
+    def kg(self, *days):
+        return {d: {"date": d, "item": "스냅샷 1505", "reason": "GAS 실행이 setup-python 단계에서 504"}
+                for d in days}
+
+    def test_documented_gap_is_named_but_not_a_failure(self):
+        a = E.calendar_agreement([d for d in self.ALL if d != "2026-09-09"],
+                                 *self.W, cal(), self.kg("2026-09-09"))
+        self.assertFalse(a["agree"], "전 구간 일치는 아니다")
+        self.assertTrue(a["passes"], "확인된 결손이라 실패는 아니다")
+        self.assertEqual(a["expected_only"], ["2026-09-09"], "목록에서는 빠지지 않는다")
+        self.assertEqual([g["date"] for g in a["known_gaps"]], ["2026-09-09"])
+        self.assertEqual(a["unexplained"], [])
+        ev = E.calendar_evidence(a, SCOPE, "2026-09-11")
+        self.assertEqual(ev["status"], "verified")
+        self.assertIn("알려진 결손", ev["evidence"])
+        self.assertIn("2026-09-09", ev["evidence"])
+        self.assertEqual([g["date"] for g in ev["known_gaps"]], ["2026-09-09"])
+        self.assertEqual(ev["sessions"], self.ALL, "달력은 그대로 쓴다")
+        self.assertIn("새로 확인한 것은 아니다", ev["does_not_establish"], "면제 근거까지 밝힌다")
+
+    def test_gap_not_in_the_file_is_still_a_failure(self):
+        a = E.calendar_agreement([d for d in self.ALL if d != "2026-09-09"], *self.W, cal(), {})
+        self.assertFalse(a["passes"])
+        self.assertEqual(a["unexplained"], ["2026-09-09"])
+        self.assertEqual(E.calendar_evidence(a, SCOPE, "2026-09-11")["status"], "unverified")
+
+    def test_one_documented_gap_does_not_excuse_another(self):
+        """11-09 만 적혀 있는데 09-08 도 비면 09-08 은 실패다."""
+        missing = [d for d in self.ALL if d not in ("2026-09-08", "2026-09-09")]
+        a = E.calendar_agreement(missing, *self.W, cal(), self.kg("2026-09-09"))
+        self.assertFalse(a["passes"])
+        self.assertEqual(a["unexplained"], ["2026-09-08"])
+        ev = E.calendar_evidence(a, SCOPE, "2026-09-11")
+        self.assertEqual(ev["status"], "unverified")
+        self.assertIn("알려진 결손 1일은 제외", ev["reason"])
+
+    def test_observation_on_holiday_is_still_a_failure(self):
+        """달력이 틀린 쪽은 확인된 결손과 무관하다."""
+        a = E.calendar_agreement(self.ALL, *self.W, cal(("2026-09-09",)), self.kg("2026-09-09"))
+        self.assertFalse(a["passes"])
+        self.assertEqual(E.calendar_evidence(a, SCOPE, "2026-09-11")["status"], "unverified")
+
+
+class KnownGapFileTests(unittest.TestCase):
+    """목록 파일을 읽는 규칙 — 엉성하게 읽으면 엉성하게 면제된다."""
+
+    def write(self, text):
+        import os
+        import tempfile
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "known_gaps.csv")
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return p
+
+    def test_reads_only_snapshot_rows(self):
+        p = self.write('date,item,reason\n2026-11-09,스냅샷 1505,504 세 번\n2026-11-09,theme 집계,같은 원인\n'
+                       '2026-10-12,분봉(기한만료),예약 지연\n')
+        kg = E.load_known_gaps(p)
+        self.assertEqual(list(kg), ["2026-11-09"])
+        self.assertEqual(kg["2026-11-09"]["item"], "스냅샷 1505")
+
+    def test_row_without_reason_is_not_exempted(self):
+        kg = E.load_known_gaps(self.write('date,item,reason\n2026-11-09,스냅샷 1505,\n'))
+        self.assertEqual(kg, {}, "사유 없는 줄로 면제하지 않는다")
+
+    def test_missing_file_exempts_nothing(self):
+        self.assertEqual(E.load_known_gaps("/nonexistent/known_gaps.csv"), {})
+
+    def test_repository_file_documents_2026_11_09(self):
+        """저장소의 실제 목록에 11-09 이 적혀 있어야 이 수정이 오늘의 실패를 끈다."""
+        kg = E.load_known_gaps(E.KNOWN_GAPS)
+        self.assertIn("2026-11-09", kg)
+
+
 class PriceTests(unittest.TestCase):
     def bars(self, **kw):
         return {"000001": {"2026-09-07": dict(open=1000, high=1100, low=900, close=1050),

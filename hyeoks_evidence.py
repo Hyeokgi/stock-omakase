@@ -40,8 +40,17 @@
 다만 이 대조에는 값이 있다 — 일봉은 **수정주가**이고 스냅샷은 **그날 체결가**라,
 기업행사가 있었으면 과거 일봉이 소급 조정돼 둘이 어긋난다.
 "가격 조정 기준과 기업행사 대조"가 바로 그것이고, 이게 그걸 **잰다**.
+
+알려진 결손 — 사람이 원인을 확인한 날은 실패가 아니다 (2026-12-02)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+결손에는 두 가지가 있다. 아직 원인을 모르는 결손(수집 실패·임시휴장)은 그대로 빨간불이어야 하지만,
+사람이 원인을 확인해 적어 둔 결손(`data/snapshot_watch/known_gaps.csv`)까지 매주 실패로 세면
+정작 새 결손을 못 본다. 2026-11-09 15:05 스냅샷은 GAS 실행이 setup-python 단계에서 504 로 죽어
+영구 결손으로 확인된 날이다. 그런 날은 리포트에 **'알려진 결손'** 으로 따로 남기고
+검증 실패 사유에서는 뺀다 — 대신 무엇을 왜 뺐는지 블록에 같이 박는다.
 """
 import argparse
+import csv
 import datetime
 import json
 import sys
@@ -51,12 +60,41 @@ from hyeoks_trading_calendar import load_nontrading
 KST = datetime.timezone(datetime.timedelta(hours=9))
 EVIDENCE_VERSION = "evidence-v1"
 
+# 사람이 원인을 확인한 결손 목록(날짜 · 항목 · 사유). 스냅샷 감시와 같은 파일을 쓴다 — 두 곳에 적지 않는다.
+KNOWN_GAPS = "data/snapshot_watch/known_gaps.csv"
+# 이 대조가 보는 것은 15:05 스냅샷이다. 목록의 다른 항목(집계·분봉)은 여기서 볼 것이 아니다.
+GAP_ITEMS = ("스냅샷 1505",)
+
 # 일봉과 스냅샷이 같은 값을 말한다고 볼 허용 오차.
 # 호가단위 반올림·표시 반올림 때문에 0 을 요구할 수 없다. 상대오차로 본다.
 PRICE_TOL = 0.005      # 0.5%
 
 
 # ── 거래일 ────────────────────────────────────────────────────────────
+def load_known_gaps(path=None, items=GAP_ITEMS):
+    """사람이 원인을 확인한 결손 — {날짜: {date, item, reason}}.
+
+    파일이 없거나 깨졌으면 빈 dict — 그러면 모든 결손이 '확인되지 않은 결손' 이다(안전한 쪽).
+    사유 없는 줄은 면제하지 않는다. 항목이 `스냅샷 1505` 가 아닌 줄(집계·분봉)도 면제하지 않는다.
+    """
+    out, path = {}, path or KNOWN_GAPS
+    try:
+        with open(path, encoding="utf-8", newline="") as fh:
+            rd = csv.DictReader(fh)
+            if not {"date", "item", "reason"} <= set(rd.fieldnames or []):
+                raise KeyError("date,item,reason 열이 없다")
+            for r in rd:
+                d, item, why = ((r.get(k) or "").strip() for k in ("date", "item", "reason"))
+                if d and item in items and why:
+                    out[d] = {"date": d, "item": item, "reason": why}
+    except FileNotFoundError:
+        return {}
+    except (OSError, KeyError, csv.Error, UnicodeDecodeError) as e:
+        print(f"⚠️ 알려진 결손 목록을 못 읽었다({type(e).__name__}) — 모든 결손을 확인되지 않은 결손으로 본다")
+        return {}
+    return out
+
+
 def scheduled_sessions(start, end, nontrading):
     """예정 휴장 목록에서 **유도한** 거래일. 관측이 아니라 달력이다.
 
@@ -75,53 +113,81 @@ def scheduled_sessions(start, end, nontrading):
     return out
 
 
-def calendar_agreement(observed, start, end, nontrading):
+def calendar_agreement(observed, start, end, nontrading, known_gaps=None):
     """예정 달력과 실제 관측을 맞춰본다. **자동으로 해소하지 않는다.**
 
     두 어긋남은 뜻이 전혀 다르다:
       · `expected_only` — 예정 거래일인데 관측이 없다.
         임시휴장이거나 **우리 수집이 실패**했다. 파일이 없다고 휴장일을 만들지 않는다.
+        그중 사람이 원인을 확인해 적어 둔 날은 `known_gaps` 로 따로 세고(`unexplained` 에서 뺐다),
+        검증 실패 사유로 쓰지 않는다.
       · `observed_only` — 관측은 있는데 예정 휴장일이다.
         **달력이 틀렸다.** 이쪽이 더 심각하다 — 등록 자료를 고쳐야 한다.
+
+    `agree` 는 '글자 그대로 전 구간 일치'(알려진 결손도 없음), `passes` 는 '설명되지 않는 구멍이 없다'
+    (알려진 결손은 사람이 확인한 것). 게이트와 종료 코드는 `passes` 를 본다.
     """
     exp = scheduled_sessions(start, end, nontrading)
     obs = sorted({d for d in observed if start <= d <= end})
     es, os_ = set(exp), set(obs)
+    kg = known_gaps or {}
+    missing = sorted(es - os_)
+    unknown = [d for d in missing if d not in kg]
     return {
         "start": start, "end": end,
         "expected": exp, "observed": obs,
-        "expected_only": sorted(es - os_),
+        "expected_only": missing,
+        "known_gaps": [kg[d] for d in missing if d in kg],
+        "unexplained": unknown,
         "observed_only": sorted(os_ - es),
         "agree": es == os_,
+        "passes": not unknown and not (os_ - es),
     }
 
 
 def calendar_evidence(agreement, scope, as_of):
-    """게이트에 넣을 `calendar_verification` 블록. **일치할 때만 verified.**
+    """게이트에 넣을 `calendar_verification` 블록. **설명되지 않는 어긋남이 없을 때만 verified.**
 
-    `status` 를 무조건 verified 로 쓰지 않는다 — 어긋나면 어긋난 채로 돌려준다.
+    확인되지 않은 구멍이 있거나 달력 밖 관측이 있으면 어긋난 채로 돌려준다.
+    사람이 원인을 확인한 결손(`known_gaps`)은 실패 사유에서 빼되, 무엇을 뺐는지 블록에 그대로 남긴다.
     """
     sessions = [d for d in agreement["expected"] if d <= as_of]
-    if not agreement["agree"]:
+    known = agreement.get("known_gaps") or []
+    unknown = agreement.get("unexplained", agreement["expected_only"])
+    if unknown or agreement["observed_only"]:
+        why = (f"예정 달력과 관측이 어긋난다 — "
+               f"관측없음 {len(unknown)}일 / "
+               f"달력밖관측 {len(agreement['observed_only'])}일")
+        if known:
+            why += f" (사람이 원인을 확인한 알려진 결손 {len(known)}일은 제외)"
         return {"status": "unverified",
                 "evidence": "",
                 "sessions": [],
-                "reason": (f"예정 달력과 관측이 어긋난다 — "
-                           f"관측없음 {len(agreement['expected_only'])}일 / "
-                           f"달력밖관측 {len(agreement['observed_only'])}일")}
+                "known_gaps": known,
+                "unexplained": unknown,
+                "reason": why}
     srcs = "; ".join(scope.get("sources", []))
+    span = f"{agreement['start']}~{agreement['end']}"
+    note = ""
+    if agreement["agree"]:
+        done = f"{span} 전 구간 일치"
+    else:
+        days = ", ".join(g["date"] for g in known)
+        done = f"{span} 전 구간 일치(사람이 원인을 확인한 알려진 결손 {len(known)}일 제외: {days})"
+        note = (f"알려진 결손 {days} 은 관측이 없는 날이다. 사유는 {KNOWN_GAPS} 에 사람이 적어 둔 기록을 따랐고, "
+                "이 대조가 그 기록을 새로 확인한 것은 아니다.")
     return {
         "status": "verified",
         "evidence": (f"{scope.get('version')} (checked_at={scope.get('checked_at')}, "
                      f"scope={scope.get('start')}~{scope.get('end')}) "
-                     f"예정 휴장 목록과 관측 거래일이 {agreement['start']}~{agreement['end']} "
-                     f"전 구간 일치. 출처: {srcs}"),
+                     f"예정 휴장 목록과 관측 거래일이 {done}. 출처: {srcs}"),
         "sessions": sessions,
         # 무엇을 확인했고 무엇을 안 했는지 같이 박는다. 이걸 빼면 과장이 된다.
         "establishes": "예정 휴장 달력(외부 출처)과 관측 거래일이 일치한다",
+        "known_gaps": known,
         "does_not_establish": ("실제 장 운영 인증이 아니다. 임시휴장·시스템 장애로 "
                                "예정과 실제가 다를 수 있고, 등록 달력 자체가 "
-                               "'scheduled_closures_only' 라고 밝히고 있다"),
+                               "'scheduled_closures_only' 라고 밝히고 있다" + ((" — " + note) if note else "")),
     }
 
 
@@ -207,13 +273,23 @@ def report(agreement, evidence, scope):
          f"| 예정 거래일 | {len(agreement['expected'])} |",
          f"| 관측 거래일 | {len(agreement['observed'])} |",
          f"| 예정인데 관측 없음 | {len(agreement['expected_only'])} |",
+         f"| 그중 알려진 결손 | {len(agreement.get('known_gaps') or [])} |",
+         f"| 그중 확인되지 않은 결손 | {len(agreement.get('unexplained', agreement['expected_only']))} |",
          f"| 달력 밖인데 관측 있음 | {len(agreement['observed_only'])} |",
-         f"| 판정 | {'✅ 전 구간 일치' if agreement['agree'] else '❌ 어긋남'} |", ""]
-    if agreement["expected_only"]:
+         f"| 판정 | {'✅ 전 구간 일치' if agreement['agree'] else ('✅ 알려진 결손 제외하고 일치' if agreement['passes'] else '❌ 어긋남')} |", ""]
+    unknown = agreement.get("unexplained", agreement["expected_only"])
+    if unknown:
         L += ["## 예정 거래일인데 관측이 없다", "",
               "임시휴장이거나 **우리 수집이 실패**한 것이다. "
               "파일이 없다는 이유로 휴장일을 새로 만들지 않는다.", "",
-              "- " + ", ".join(f"`{d}`" for d in agreement["expected_only"]), ""]
+              "- " + ", ".join(f"`{d}`" for d in unknown), ""]
+    known = agreement.get("known_gaps") or []
+    if known:
+        L += ["## 알려진 결손 (사람이 원인을 확인한 날)", "",
+              f"관측이 없는 날이라는 것은 맞지만 원인을 사람이 확인해 적어 둔 날이다 — "
+              f"`{KNOWN_GAPS}` 의 기록을 그대로 옮긴다. 이 대조가 사유를 새로 확인한 것은 아니고, "
+              "검증 실패 사유로 세지 않는다.", ""]
+        L += [f"- `{g['date']}` ({g['item']}) — {g['reason']}" for g in known] + [""]
     if agreement["observed_only"]:
         L += ["## 예정 휴장일인데 관측이 있다", "",
               "**등록 달력이 틀렸다.** 이쪽이 더 심각하다 — 공식 자료로 고쳐야 한다.", "",
@@ -228,6 +304,8 @@ def report(agreement, evidence, scope):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--snap-dir", default="data/market_snapshot")
+    ap.add_argument("--known-gaps", default=KNOWN_GAPS,
+                    help="사람이 원인을 확인한 결손 목록 CSV (date,item,reason)")
     ap.add_argument("--start", default=None, help="기본: 첫 15:05 스냅샷")
     ap.add_argument("--end", default=None, help="기본: 마지막 15:05 스냅샷")
     ap.add_argument("--out", default=None)
@@ -244,8 +322,9 @@ def main(argv=None):
     scope = json.loads(open(f"{a.snap_dir}/calendar_scope.json",
                             encoding="utf-8").read())
     nt = load_nontrading(a.snap_dir)
+    kg = load_known_gaps(a.known_gaps)
 
-    ag = calendar_agreement(obs, start, end, nt)
+    ag = calendar_agreement(obs, start, end, nt, kg)
     ev = calendar_evidence(ag, scope, end)
     md = report(ag, ev, scope)
     path = a.out or f"data/account/{datetime.datetime.now(KST):%Y-%m-%d}_calendar_evidence.md"
@@ -260,8 +339,8 @@ def main(argv=None):
             json.dumps(ev, ensure_ascii=False, indent=2, allow_nan=False))
         print(f"💾 근거 블록: {a.emit} (status={ev['status']})")
 
-    # fail-closed: 어긋나면 초록으로 끝내지 않는다
-    if not ag["agree"]:
+    # fail-closed: 설명되지 않는 구멍이 있으면 초록으로 끝내지 않는다(사람이 확인해 적은 결손은 예외)
+    if not ag["passes"]:
         print("\n❌ 예정 달력과 관측이 어긋난다 — 사람이 확인해야 한다")
         return 2
     return 0

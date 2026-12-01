@@ -9,6 +9,9 @@
 #   2026-10-12 사용자: 넘침 때만 이어 받기(허브 #19) → v3. 넘치면 그 목록의 가장 이른 게시 시각을 입력해
 #   더 이전 40건을 받는다(시험 run 38250737183 — 경계 1건 겹침·39건 이전). 이전 조회에서 본 뉴스에 닿을 때까지,
 #   한 조회당 최대 CONT_MAX 회. 그래도 못 닿으면 남은 구간만 '넘침' 으로 센다.
+#   2026-12-02 새벽 헛돎 방지 — 깃허브 schedule 큐가 10시간 넘게 밀려 09:10~13:10 예약이 다음 날 00:54·04:04·07:28 에
+#   깨어났고, '당일 15:08 까지' 수집이라 장 시작 전부터 5시간 반씩 빈 조회를 돌았다. 08:50 이전 시작은 전날 지연분으로 보고
+#   아무것도 하지 않고 끝낸다(`stale_start`). 사람이 일부러 낸 수동 실행(workflow_dispatch)은 막지 않는다.
 # 저장: 원본은 구글 드라이브 비공개, 공개는 건수만(kis_news_runs.csv · private_receipts.csv). 로그에 제목·종목명 없음.
 # 운영 KIS 토큰(구글 시트 칸)은 쓰지 않고 읽기만 한다 — 오늘 것이 통하면 함께 쓰고, 아니면 실행당 1회 발급(2026-10-30, kis_token_share).
 # 운영 선정·주문·시트와 무관. 지문 대상 파일이 아니다.
@@ -36,9 +39,19 @@ PAGE = 40
 STOP_AFTER = 3                    # rt_cd ≠ 0 이 연속 3회면 그날 중단
 CONT_MAX = 3                      # 넘친 조회 하나에서 더 거슬러 받는 최대 횟수(v3)
 CONT_PAUSE = 0.2                  # 이어 받기 호출 사이 쉼(초)
+EARLY_GUARD = "08:50"             # 이보다 이른 시작은 전날 예약이 늦게 깨어난 실행이다(2026-12-02)
 KST = R.KST
 RUN_COLS = ["day", "runId", "version", "startedAt", "finishedAt", "polls", "pollFailures", "news", "withStockCode",
             "publishedBy1505", "overflowPolls", "overflowWindows", "status", "stopReason", "privateFile", "privateStatus"]
+
+
+def stale_start(now, event=""):
+    """전날 예약이 늦게 깨어난 실행인가 — 08:50(KST) 이전 시작이면 그렇다.
+
+    09:10·11:10·13:10 예약이 몇 시간씩 밀리면 다음 날 새벽에 깨어난다. 그 실행은 '오늘' 수집을 시작해도
+    장 시작(09:00) 전부터 5시간 반을 빈 채로 돌 뿐이다. 수동 실행(workflow_dispatch)은 사람이 일부러 낸 것이므로 막지 않는다.
+    """
+    return event != "workflow_dispatch" and now.strftime("%H:%M") < EARLY_GUARD
 
 
 def news_key(x):
@@ -210,6 +223,9 @@ def main(argv=None, env=None, get=None, post=None, clock=None, sleep=time.sleep,
     env = os.environ if env is None else env
     clock = clock or (lambda: datetime.datetime.now(KST))
     now = clock()
+    if stale_start(now, env.get("GITHUB_EVENT_NAME", "")):
+        print(f"ℹ️ {now:%H:%M} 시작 — {EARLY_GUARD} 이전 시작은 전날 예약이 늦게 깨어난 실행이다. 아무것도 하지 않는다")
+        return 0
     day = now.strftime("%Y-%m-%d")
     ok, why = R.trading_day(day)
     if not ok:
