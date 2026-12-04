@@ -1,0 +1,89 @@
+{
+ "code_sha": "d943c2c3",
+ "cycle_date": "2026-12-04",
+ "emitted_at": "2026-12-04T15:05:04.389658+09:00",
+ "fingerprint": "621b6f8f5c6e",
+ "kind": "scanner",
+ "payload": {
+  "ci_conclusion": "success",
+  "cycle_date_matches": true,
+  "expected_state": "reached",
+  "feature_store": {
+   "date": "2026-12-04",
+   "dropped": 0,
+   "fingerprint": "621b6f8f5c6e",
+   "rows": 793,
+   "run_id": "47278134256"
+  },
+  "features": {
+   "v1": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 0
+   },
+   "v2": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 0
+   },
+   "v3": {
+    "errors": 0,
+    "measured": true,
+    "out_of_range": 0,
+    "schema_reason": "",
+    "unparsable": 0,
+    "used": 426
+   }
+  },
+  "ledger": {
+   "expected_trade_ids": [
+    "7c40b2c1d32309b5",
+    "13e5a0030e12deac",
+    "568f0e010136e700",
+    "e06b6b3c5df34677"
+   ],
+   "expected_zero_reason": "",
+   "found_trade_ids": [
+    "7c40b2c1d32309b5",
+    "13e5a0030e12deac",
+    "568f0e010136e700",
+    "e06b6b3c5df34677"
+   ],
+   "id_hash": "hmac-sha256-16"
+  },
+  "rank_pool": {
+   "by_channel_dropped": {
+    "수급TOP2": 0,
+    "차트TOP2": 0
+   },
+   "candidates": {
+    "수급TOP2": 0,
+    "차트TOP2": 0
+   },
+   "date": "2026-12-04",
+   "expected_zero_reason": "후보 없음",
+   "fingerprint": "621b6f8f5c6e",
+   "rows": 0,
+   "total_dropped": 0
+  },
+  "scanned": 793,
+  "telemetry": {
+   "by_feature": {},
+   "gate_blocking_total": 0,
+   "reasons": {},
+   "samples": {}
+  },
+  "theme_source": {
+   "failed": 0,
+   "requested": 20,
+   "status": "OK",
+   "success": 20
+  },
+  "today_str": "2026-12-04",
+  "v1_parse_errors": 0,
+  "v2_parse_errors": 0,
+  "v3_parse_errors": 0
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "47278134256"
+}
