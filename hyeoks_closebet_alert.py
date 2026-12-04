@@ -11,6 +11,9 @@
 # 관측 기간 결과(수익)는 판정일(2027-04 · 10) 전에는 어디에도 싣지 않는다 — 후보만 알린다.
 # 15:05 값은 잠정이다(종가 · 거래량은 15:30 까지 바뀐다). 15:18 이 지나면 종가 매수에 쓸 수 없어 보내지 않는다.
 # 발사는 GAS 15:05 스냅샷 트리거가 함께 한다(깃허브 예약은 몇 시간씩 늦음). 공개 로그에 종목명 · 코드를 찍지 않는다.
+# 🆕 2026-12-05 (사용자 "3시10분에 처음 후보를 알릴때부터 나와서 갱신이되는 형식이면 좋겠는데") — 금요일에는 알림 뒤
+#   1~2위를 시트 '🌙금요일관측' 에 상태 '15:05잠정' 으로 먼저 쓴다(19:40 · 20:00 칸 빈칸). 19:40 · 20:02 금요일 알림이
+#   같은 날짜 행을 지우고 다시 써서 웹앱 금요일 탭이 15:05 → 19:40 → 20:00 순서로 갱신된다. 시트 실패는 알림 결과와 무관.
 # 운영 선정 · 주문과 무관. 지문 대상 파일이 아니다.
 # ==========================================================================
 import argparse
@@ -30,6 +33,7 @@ START_AT, SEND_BY = "15:05", "15:18"
 HOT_LO, FRI_LO, RET_HI = 0.15, 0.10, 0.295
 AMOUNT_MIN = 5e10
 TOP_HOT, TOP_FRI = 5, 2
+FRI_STATUS = "15:05잠정"
 
 
 def rows_to_cands(rows):
@@ -84,7 +88,7 @@ def message(day, hhmm, hot, fri, cut=False):
     return "\n".join(out) + (F.CUT_NOTE if cut else "") + footer("home")
 
 
-def main(argv=None, env=None, get=None, post=None, clock=None, sleep=time.sleep):
+def main(argv=None, env=None, get=None, post=None, clock=None, sleep=time.sleep, sheet=F.write_sheet):
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", help="시험용 — 거래일 · 시각 확인 없이 그날로 본다(YYYY-MM-DD)")
     ap.add_argument("--dry-run", action="store_true", help="보내지 않고 본문만 출력")
@@ -142,6 +146,10 @@ def main(argv=None, env=None, get=None, post=None, clock=None, sleep=time.sleep)
         return 0
     sent, err = R.send(text, post, env.get("TELEGRAM_BOT_TOKEN", ""))
     print(f"📨 {R.send_status(sent, err)}{(' — ' + err) if err else ''}")
+    if fri is not None:      # 금요일 — 웹앱 금요일 탭에 15:05 잠정 후보를 먼저 올린다(19:40 · 20:02 에 덮어씀)
+        F.save_sheet(sheet, day, F.sheet_rows(day, [dict(c, close=c["price"]) for c in fri],
+                                              {c["code"]: c["name"] for c in fri}, FRI_STATUS,
+                                              t.isoformat(timespec="seconds")))
     return 0 if sent else 1
 
 
