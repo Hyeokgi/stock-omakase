@@ -19,6 +19,9 @@
 # 🆕 2026-10-31 웹앱 E단계(사용자 "금요일 1,2등주와 야간 하락시 추가 메시지를 전송해줘") — 19:40 에 1~2위와 시간외 변화를
 #   하락 여부와 상관없이 보내고(대상이 없으면 한 줄), 20:02 에 20:00 NXT 종가가 −3% 이하인 종목이 있거나 19:40 에 해당했던
 #   종목이 있으면 '20:00 확정' 을 한 번 더 보낸다. 끝에 고지 · 웹앱 금요일 탭 링크(telegram_target.footer).
+# 🆕 2026-12-05 (사용자 "텔레그램 메시지가 올때 웹앱에도 올려주고 갱신하는게 좋지 않을까?") — 시트를 20:02 에만 쓰면
+#   웹앱 금요일 탭이 20시가 지나서야 채워졌다. 19:40 알림 직후 20:00 칸을 비운 채 한 번 쓰고, 20:02 에 같은 날짜 행을
+#   20:00 값으로 다시 쓴다(write_sheet 는 같은 날짜를 지우고 붙여 한 벌만 남는다).
 # 운영 선정 · 주문과 무관. 지문 대상 파일이 아니다.
 # ==========================================================================
 import argparse
@@ -471,6 +474,7 @@ def main(argv=None, env=None, get=None, post=None, clock=None, sleep=time.sleep,
         rc = 0
     else:
         rc = deliver(text, "발송성공" if hits else "해당없음")
+    keep(sheet_rows(day, picks, names, st["status"], stamp()))      # 19:40 — 웹앱에 바로 보이게(20:00 칸은 빈칸)
     read_close(kis, picks, day8, not a.day, clock, sleep)
     keep(sheet_rows(day, picks, names, st["status"], stamp()))
     extra, hits20 = close_message(day, picks, names)

@@ -1,4 +1,5 @@
-"""금요일 밤 하락 알림 — 웹앱 C단계 시트 기록(후보 · 19:40 · 20:00 변화, 같은 날 다시 쓰면 한 벌, 실패해도 알림 영향 없음)."""
+"""금요일 밤 하락 알림 — 웹앱 C단계 시트 기록(후보 · 19:40 · 20:00 변화, 같은 날 다시 쓰면 한 벌, 실패해도 알림 영향 없음).
+2026-12-05 — 19:40 알림 직후 한 번(20:00 칸 빈칸), 20:02 에 20:00 값으로 한 번 더 쓴다."""
 import sys
 import tempfile
 import types
@@ -31,7 +32,7 @@ class Main(unittest.TestCase):
         rc, post, c, sheet = self.run_main(fri("19:05"))
         self.assertEqual((rc, len(post.sent)), (0, 2))
         self.assertGreaterEqual(c.t, fri("20:02"), "20:00 마감값은 20:00 이후에 읽는다")
-        (day, rows), = sheet.calls
+        (_, early), (day, rows) = sheet.calls
         self.assertEqual(day, "2026-10-23")
         self.assertEqual([r[1] for r in rows], [1, 2])
         top = dict(zip(A.SHEET_HEADER, rows[0]))
@@ -41,6 +42,13 @@ class Main(unittest.TestCase):
         second = dict(zip(A.SHEET_HEADER, rows[1]))
         self.assertEqual((second["20:00 KRX애프터(%)"], second["20:00 NXT −3%↓"]), ("", "-"))
         self.assertEqual(len(rows[0]), len(A.SHEET_HEADER))
+        # 19:40 알림 직후 먼저 쓴 행 — 같은 후보 · 19:40 값, 20:00 칸은 빈칸, 기록 시각은 20시 전
+        first = dict(zip(A.SHEET_HEADER, early[0]))
+        self.assertEqual([r[1] for r in early], [1, 2])
+        self.assertEqual((first["코드"], first["19:40 NXT(%)"], first["상태"]), ("111110", -3.48, "발송성공"))
+        self.assertEqual((first["20:00 NXT(%)"], first["20:00 KRX애프터(%)"], first["20:00 NXT −3%↓"]), ("", "", ""))
+        self.assertLess(first["기록시각"][11:16], "20:00")
+        self.assertGreaterEqual(top["기록시각"][11:16], "20:02")
 
     def test_no_hit_still_records_candidates(self):
         s = world()
@@ -69,7 +77,7 @@ class Main(unittest.TestCase):
     def test_test_day_does_not_wait(self):
         _, _, c, sheet = self.run_main(fri("10:00"), ["--day", "2026-10-23"])
         self.assertLess(c.t, fri("19:00"))
-        self.assertEqual(len(sheet.calls), 1)
+        self.assertEqual(len(sheet.calls), 2)
 
 
 class FakeWs:

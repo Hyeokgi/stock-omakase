@@ -1680,14 +1680,16 @@ function renderFriday() {
   html += `<section class="home-sec"><div class="home-sec-head"><span class="home-sec-title">이번 주 후보</span>`
         + `<span class="home-sec-sub">${w ? escHtml(w.date) : ''}</span></div>`;
   if (!w) {
-    html += `<div class="home-card"><div class="home-empty">아직 기록이 없습니다. 금요일 20시가 지나면 그날 후보가 올라옵니다.</div></div>`;
+    html += `<div class="home-card"><div class="home-empty">아직 기록이 없습니다. 금요일 19:40 알림 때 그날 후보가 올라오고, 20:02 에 20:00 값으로 갱신됩니다.</div></div>`;
   } else if (!(w.picks || []).length) {
     html += `<div class="home-card"><div class="home-empty">조건(등락률 10% 이상 · 거래대금 500억 이상)에 맞는 종목이 없었습니다.</div></div>`;
   } else {
+    // 🆕 2026-12-05 19:40 알림 직후 먼저 기록되고 20:02 에 20:00 값으로 다시 쓴다 — 기록 시각이 20시 전이면 아직 갱신 전.
+    const atHm = /T(\d\d:\d\d)/.exec(String(w.at || '')), before20 = !!atHm && atHm[1] < '20:00';
     html += `<div class="home-card">` + w.picks.map(p => homeRow(
       `${p.rank}위 ${p.name || p.code}`, p.code,
       escHtml(`금 ${fmtPct(p.ret)} · ${p.amount == null ? '–' : Number(p.amount).toLocaleString()}억 · 19:40 NXT ${fmtPct(p.nx1940)} · `
-            + `20:00 NXT ${fmtPct(p.nx2000)} (KRX 애프터 ${fmtPct(p.kr2000)})`) + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : '')
+            + (before20 ? '20:00 값은 20:02 갱신' : `20:00 NXT ${fmtPct(p.nx2000)} (KRX 애프터 ${fmtPct(p.kr2000)})`)) + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : '')
     )).join('') + `</div>`
       + `<div class="home-sec-sub" style="margin-top:6px;">% 는 그날 KRX 종가 대비. NXT 거래가 없으면 –.</div>`;
   }
