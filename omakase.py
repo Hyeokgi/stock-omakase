@@ -393,17 +393,39 @@ def fetch_flash_news_titles(limit=180):
        180건에서 자른다.
        (2026-08-26 실측 — HTML 180건 vs FLASHNEWS 350건, 제목 교집합 141건,
         상위 키워드 순위는 AI·반도체·바이오·로봇으로 동일)
-    date 파라미터는 필수(없으면 400)이고 pageSize 상한은 50이다.
+    ⚠️ 2026-11-23 이전 API 가 pageSize 상한을 50 → 20 으로 낮췄다(21 이상 400 too_big).
+       20건 × 9페이지 = 180건으로 표본 크기는 그대로 유지된다. page 상한은 100,
+       date 는 이제 생략 가능하지만 KST 날짜를 명시해 하루 경계를 고정한다.
     """
     titles = []
     today = datetime.datetime.now(KST).strftime('%Y%m%d')
-    for page in range(1, 8):
-        d = _json_get(f"/news/list?category=FLASHNEWS&page={page}&pageSize=50&date={today}")
+    for page in range(1, 12):
+        d = _json_get(f"/news/list?category=FLASHNEWS&page={page}&pageSize=20&date={today}")
         arts = (d or {}).get('articles') if isinstance(d, dict) else None
         if not arts:
             break
         for a in arts:
             t = str(a.get('title') or '').strip()
+            if t:
+                titles.append(t)
+            if len(titles) >= limit:
+                return titles
+    if titles:
+        return titles
+    # 🆕 [원천 ②] PC API 가 또 조여들면 모바일 API 로 받는다(필드명이 다르다: title→tit).
+    for page in range(1, 5):
+        try:
+            r = GLOBAL_SESSION.get(
+                "https://m.stock.naver.com/api/news/list"
+                f"?category=flashnews&page={page}&pageSize=50",
+                headers=_JSON_HEADERS, verify=False, timeout=15)
+            d = r.json() if r.status_code == 200 else None
+        except Exception:
+            d = None
+        if not isinstance(d, list) or not d:
+            break
+        for a in d:
+            t = str(a.get('tit') or '').strip()
             if t:
                 titles.append(t)
             if len(titles) >= limit:

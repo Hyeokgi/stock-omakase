@@ -142,18 +142,25 @@ def chk_mainnews():
 
 
 def chk_newslist():
-    """뉴스 키워드 원천 (시황 뉴스 목록)"""
-    soup = _get("https://finance.naver.com/news/news_list.naver?mode=LSS2D&section_id=101&section_id2=258", 'cp949')
-    n = len(soup.select('.articleSubject a'))
-    return n >= 5, f"{n}건"
+    """뉴스 키워드 원천 ① — 모바일 JSON(m.stock).
+    구 finance.naver.com/news/news_list.naver 는 302 → stock.naver.com/news/flashnews
+    (JS 렌더 SPA)로 넘어가 정적 HTML 기사가 0건이 됐다(2026-11-16 이전 발생).
+    필드명이 PC JSON 과 다르다: title→tit, officeHname→ohnm, articleId→aid."""
+    d = _get("https://m.stock.naver.com/api/news/list?category=flashnews&pageSize=50&page=1").json()
+    if not isinstance(d, list) or len(d) < 20:
+        return False, f"{len(d) if isinstance(d, list) else '?'}건"
+    if not all(str(x.get('tit') or '').strip() for x in d[:20]):
+        return False, "tit 필드 누락"
+    return True, f"{len(d)}건"
 
 
 def chk_newslist_json():
     """시황 뉴스목록 JSON 폴백 (FLASHNEWS).
-    date 파라미터 필수(없으면 400), pageSize 상한 50."""
+    ⚠️ 2026-11-23 이전 pageSize 상한이 50 → 20 으로 내려갔다(21 이상은 400 too_big).
+    page 상한은 100. 허용 category 는 MAINNEWS · FLASHNEWS · RANKNEWS 뿐."""
     today = datetime.datetime.now(KST).strftime('%Y%m%d')
     d = _get(f"https://stock.naver.com/api/domestic/news/list"
-             f"?category=FLASHNEWS&page=1&pageSize=50&date={today}").json()
+             f"?category=FLASHNEWS&page=1&pageSize=20&date={today}").json()
     arts = (d or {}).get('articles') if isinstance(d, dict) else None
     return bool(arts) and len(arts) >= 20, f"{len(arts) if arts else 0}건"
 
