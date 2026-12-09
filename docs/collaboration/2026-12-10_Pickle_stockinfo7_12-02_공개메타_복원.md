@@ -90,4 +90,10 @@
 
 ## 7. 실행 기록
 
-(이 문서를 쓴 뒤 시험·CI 결과로 채운다)
+| 항목 | 결과 |
+|---|---|
+| 로컬 회귀 | `python3 -m unittest discover -s tests` → `Ran 1370 tests in 207.665s` · **OK** (2026-12-10 07:22 KST) |
+| 푸시 | `7ccbf93..045ecfd` → `main` |
+| CI 자동 발동 | **없음** — `review_regressions.yml` 의 경로 필터(`**.py`·`tests/**`·워크플로·`data/market_snapshot/*`)에 `data/research_runs`·`docs` 가 없다. `gh run list --commit 045ecfd` 결과 `[]` |
+| CI 수동 실행 | `gh workflow run review_regressions.yml --ref main` → run [48419403206](https://github.com/Hyeokgi/stock-omakase/actions/runs/48419403206) on `045ecfd` → **success** (2026-12-10 07:25 KST). 로그: `Ran 1370 tests in 194.292s` · `OK` · 이어지는 자체검증들 전부 통과 |
+| 파생 확인 | `theme_obs_summary("2026-12-02")` → `관측 2회 · 갱신 1 · 오류 0 · 15:05 판단 화면 14시본 (14:09:18 확보 · 화면 기준 65분 전) [규칙 v2]` |
