@@ -51,3 +51,4 @@ cycle_date,run_id,source,verdict,fingerprint,ci_green,earnings_schema_ok,dart_co
 2026-12-03,47046714706+47046886248+47098129710+47104846257,cycle,PASS,621b6f8f5c6e,Y,Y,Y,Y,Y,Y,Y,DEGRADED,,stability-gate-v3
 2026-12-04,47277964060+47278134256+47327265016+47333513765,cycle,PASS,621b6f8f5c6e,Y,Y,Y,Y,Y,Y,Y,DEGRADED,,stability-gate-v3
 2026-12-07,47760402113+47760574741+47812361845+47819265742,cycle,FAIL,b7eefa73938c,N,N,N,N,N,N,N,영수증없음,"ci_green:scanner 영수증 없음; earnings_schema_ok:earnings 영수증 없음; dart_complete:earnings 영수증 없음; no_silent_parse_error:scanner 영수증 없음; store_written:scanner 영수증 없음; ledger_written:scanner 영수증 없음; no_unexplained_failure:영수증없음=['scanner', 'analyst', 'earnings'] 기대상태미달=[] 최종아님=[] workflow=['main.yml=결론없음', 'ai_report.yml=결론없음', 'earnings_collector.yml=결론없음'] 깨진파일=0",stability-gate-v3
+2026-12-08,47998629696+47998809673+48051965107+48058836047,cycle,PASS,b7eefa73938c,Y,Y,Y,Y,Y,Y,Y,DEGRADED,,stability-gate-v3
