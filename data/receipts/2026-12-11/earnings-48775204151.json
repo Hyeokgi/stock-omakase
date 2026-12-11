@@ -1,0 +1,51 @@
+{
+ "code_sha": "d45c2786",
+ "cycle_date": "2026-12-11",
+ "emitted_at": "2026-12-11T21:16:15.776112+09:00",
+ "fingerprint": "b7eefa73938c",
+ "kind": "earnings",
+ "payload": {
+  "dart_success": 180,
+  "expected_state": "reached",
+  "features": {
+   "v3": {
+    "errors": 0,
+    "measured": true,
+    "out_of_range": 0,
+    "schema_reason": "",
+    "unparsable": 0,
+    "used": 451
+   }
+  },
+  "missing_corp_codes": [],
+  "newest_stamp": "2026-12-11 20:40:29",
+  "oldest_stamp": "2026-09-20 23:28:15",
+  "outcomes": {
+   "allowed_insufficient_data": 10,
+   "allowed_missing_corp_code": 0,
+   "circuit_breaker_unprocessed": 0,
+   "hard_error": 0,
+   "success": 180,
+   "time_budget_unprocessed": 0
+  },
+  "rows_final": 451,
+  "schema_reason": "",
+  "schema_version": "earnings-v2",
+  "sheet_health": {
+   "DB_스캐너": "ok",
+   "DB_중장기": "ok",
+   "기업정보": "ok"
+  },
+  "target_source_health": "ok",
+  "targets": 190,
+  "time_budget_hit": false,
+  "unaccounted": 0,
+  "v3_blank": 0,
+  "v3_out_of_range": 0,
+  "v3_unparsable": 0,
+  "v3_used": 451,
+  "write_blocked": ""
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "48775204151"
+}
