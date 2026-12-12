@@ -2249,7 +2249,11 @@ async function attemptFetchOnce(url) {
   const res = await fetch(withCacheBust(url), { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const age = Number(res.headers.get('X-Data-Age'));
-  return { data: await res.json(), age: Number.isFinite(age) ? age : 0 };
+  const data = await res.json();
+  // 🔧 2026-12-12 GAS 는 오류도 HTTP 200 + {"error": …} 로 준다. 이것을 자료로 받아 화면과 저장본을 덮지 않는다
+  //    (Worker 도 이런 응답은 캐시에 넣지 않는다). 실패로 보고 재시도 · '이전 데이터 유지' 경로를 탄다.
+  if (data && typeof data === 'object' && 'error' in data) throw new Error('GAS 오류: ' + String(data.error).slice(0, 120));
+  return { data, age: Number.isFinite(age) ? age : 0 };
 }
 
 function hhmm(t) { return new Date(t).toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit'}); }
@@ -2284,8 +2288,9 @@ async function fetchLive(url) {
       const asOf = Date.now() - age * 1000;
       if (age > 60) {
         // Worker 가 GAS 를 기다리지 않고 직전 사본을 먼저 줬다 — 뒤에서 새로 받고 있으니 잠시 뒤 한 번만 다시 받는다.
+        // 🔧 2026-12-12 8초 → 20초. 뒤에서 받는 갱신은 최대 25초라 8초 뒤엔 대개 아직 옛 사본이었다.
         liveDot.textContent = '🟡 ' + hhmm(asOf) + ' 자료 · 갱신 중…';
-        if (!staleRefetchTimer) staleRefetchTimer = setTimeout(() => { fetchLive(url); }, 8000);
+        if (!staleRefetchTimer) staleRefetchTimer = setTimeout(() => { fetchLive(url); }, 20000);
       } else {
         clearTimeout(staleRefetchTimer); staleRefetchTimer = null;
         liveDot.textContent = '🟢 실시간 · ' + hhmm(asOf);

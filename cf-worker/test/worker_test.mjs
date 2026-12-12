@@ -64,5 +64,34 @@ assert.ok(store.has('https://gas.example/exec'));
 
 // 8) 화면 요청은 그대로 정적 파일
 assert.equal(await (await W.fetch(new Request('https://app.example/'), env, ctx)).text(), 'html');
+
+// 9) 2026-12-12 — 화면은 매 요청에 _ts=시각 을 붙인다. 그래도 같은 자료로 보고 캐시가 맞아야 한다(예전엔 매번 GAS).
+store.clear(); calls = 0; gasBody = '{"scanner":[5]}';
+let seenTargets = [];
+globalThis.fetch = async (t) => { calls++; seenTargets.push(String(t)); return new Response(gasBody, { status: 200 }); };
+r = await get('?_ts=1001');
+r = await get('?_ts=1002');
+r = await get('?_ts=1003');
+assert.equal(calls, 1, '20초 안의 _ts 만 다른 요청은 GAS 를 한 번만 부른다');
+assert.equal(seenTargets[0], 'https://gas.example/exec', 'GAS 로는 _ts 를 넘기지 않는다');
+Date.now = () => realNow() + 7 * 3600_000 + 300_000;
+gasBody = '{"scanner":[6]}';
+r = await get('?_ts=2001');
+assert.equal(await r.text(), '{"scanner":[5]}', '_ts 가 달라도 직전 사본을 먼저 준다');
+await Promise.all(pending.splice(0));
+assert.equal(calls, 2);
+
+// 10) 다른 쿼리는 받은 글자 그대로 넘기고 그것으로 캐시를 가른다
+seenTargets = [];
+r = await get('?mode=themeDetail&date=2026-12-11&theme=%EB%B0%98%EB%8F%84%EC%B2%B4&_ts=3001');
+assert.equal(seenTargets[0], 'https://gas.example/exec?mode=themeDetail&date=2026-12-11&theme=%EB%B0%98%EB%8F%84%EC%B2%B4');
+r = await get('?_ts=3002&mode=themeDetail&date=2026-12-11&theme=%EB%B0%98%EB%8F%84%EC%B2%B4');
+assert.equal(seenTargets.length, 1, '_ts 위치가 달라도 같은 캐시');
+r = await get('?mode=themeDetail&date=2026-12-10&_ts=3003');
+assert.equal(seenTargets.length, 2, '날짜가 다르면 다른 자료');
+
+// 11) GAS 가 느려도 25초까지는 기다린다(12초에서 끊던 것) — 시간제한 상수만 확인
+const src = await (await import('node:fs/promises')).readFile(new URL('../src/index.js', import.meta.url), 'utf8');
+assert.match(src, /const TIMEOUT_MS = 25000;/);
 Date.now = realNow;
 console.log('worker ok');

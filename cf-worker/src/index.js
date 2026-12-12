@@ -25,11 +25,25 @@ const FRESH_SEC = 20;
 // 🆕 2026-10-29 [직전 사본 먼저] 20초가 지났어도 6시간 안의 마지막 정상 응답이 있으면 GAS 를 기다리지 않고 그것부터 준다.
 //    동시에 뒤에서 GAS 를 새로 불러 캐시를 바꿔 둔다. 응답 머리글 X-Data-Age(초)로 자료 나이를 알려 화면이 표시 · 재요청한다.
 const STALE_SEC = 6 * 3600;
-// [시간제한] GAS가 비정상적으로 오래 걸리면(12초) 무한정 기다리지 않고 빠르게 실패 처리
-const TIMEOUT_MS = 12000;
+// [시간제한] GAS가 비정상적으로 오래 걸리면 무한정 기다리지 않고 실패 처리
+// 🔧 2026-12-12 12초 → 25초. 시트가 커지고 예열 cron 을 뺀 뒤(10/30) GAS 첫 호출이 12초를 넘기면
+//    매번 502 → 화면 재시도 3회 모두 실패 → '연동 실패(이전 데이터 유지)' 로 갱신이 멈췄다.
+//    뒤에서 받는 갱신(waitUntil)은 응답 뒤 30초까지 살아 있으므로 그 안에 끝나도록 25초로 둔다.
+const TIMEOUT_MS = 25000;
+// 🔧 2026-12-12 화면은 브라우저 캐시를 깨려고 매 요청에 `_ts=시각` 을 붙인다. 이것까지 캐시 열쇠에 넣으면
+//    요청마다 열쇠가 달라 20초 캐시도 '직전 사본 먼저' 도 한 번도 맞지 않고 매번 GAS 를 기다렸다.
+//    GAS 로 넘기는 주소와 캐시 열쇠에서 뺀다(GAS 는 이 값을 쓰지 않는다).
+const CACHE_BUST_PARAMS = ['_ts'];
 
 function cacheKeyFor(target) {
   return new Request(target, { method: 'GET' });
+}
+
+// 나머지 쿼리는 받은 글자 그대로 넘긴다(다시 인코딩하지 않는다).
+function gasTarget(gasUrl, url) {
+  const kept = url.search.replace(/^\?/, '').split('&')
+    .filter(part => part && !CACHE_BUST_PARAMS.includes(part.split('=')[0]));
+  return kept.length ? `${gasUrl}?${kept.join('&')}` : gasUrl;
 }
 
 async function handleApi(url, env, ctx) {
@@ -39,7 +53,7 @@ async function handleApi(url, env, ctx) {
     return new Response(JSON.stringify({ error: "GAS_URL이 설정되지 않았습니다." }), { status: 500 });
   }
 
-  const target = gasUrl + url.search; // ?mode=themeDetail&date=... 등 쿼리 그대로 전달
+  const target = gasTarget(gasUrl, url); // ?mode=themeDetail&date=... 등 쿼리 전달(캐시 깨기용 _ts 는 뺀다)
   const key = cacheKeyFor(target);
   const cache = caches.default;
   const hit = await cache.match(key);
