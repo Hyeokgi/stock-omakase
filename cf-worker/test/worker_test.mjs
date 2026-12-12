@@ -208,3 +208,27 @@ assert.deepEqual(j, { items: [] });
 
 Date.now = realNow;
 console.log('worker ok');
+
+// 🆕 2026-12-12 점검(/api/diag) — 캐시 사본과 새로 받은 GAS 응답의 칸 목록 · reportHistory 유무, 주소는 일부만
+{
+  assert.equal(mod.maskGasUrl('https://script.google.com/macros/s/AKfycbxPMM5ICpH5ibmCbSUXdFNemoQgxiSAoYiE-Yln/exec'), 'AKfycbxP…iE-Yln');
+  assert.equal(mod.maskGasUrl(''), '(없음)');
+  assert.deepEqual(mod.describeBody('{"a":1,"reportHistory":[1,2]}'), { json: true, keys: ['a', 'reportHistory'], hasReportHistory: true, reportHistoryCount: 2, error: undefined });
+  assert.equal(mod.describeBody('<html>login</html>').json, false);
+  store.clear();
+  globalThis.fetch = async () => { calls++; return new Response(gasBody, { status: gasStatus }); };
+  const dEnv = { GAS_URL: 'https://script.google.com/macros/s/AKfycbxPMM5ICpH5ibmCbSUXdFNemoQgxiSAoYiE-Yln/exec', ASSETS: env.ASSETS };
+  gasStatus = 200; gasBody = '{"scanner":[1]}';
+  await W.fetch(new Request('https://app.example/api'), dEnv, ctx);           // 옛 사본(reportHistory 없음)
+  gasBody = '{"scanner":[1],"reportHistory":[{"code":"005930"}]}';
+  const before = calls;
+  const d = await (await W.fetch(new Request('https://app.example/api/diag'), dEnv, ctx)).json();
+  assert.equal(calls, before + 1, '점검은 GAS 를 한 번 새로 부른다');
+  assert.equal(d.gas, 'AKfycbxP…iE-Yln');
+  assert.equal(d.cached.hasReportHistory, false);
+  assert.equal(d.live.hasReportHistory, true); assert.equal(d.live.reportHistoryCount, 1); assert.equal(d.live.savedToCache, true);
+  assert.ok(!JSON.stringify(d).includes('AKfycbxPMM5ICpH5'), '배포 ID 전체를 내보내지 않는다');
+  const r2 = await W.fetch(new Request('https://app.example/api'), dEnv, ctx);
+  assert.ok((await r2.text()).includes('reportHistory'), '점검 뒤 /api 는 새 사본을 준다');
+}
+console.log('diag ok');
