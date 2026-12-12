@@ -189,29 +189,70 @@ export function nextOpenFromBars(bars, date, krxClose) {
            pct: Math.round((nx.open / krxClose - 1) * 10000) / 100 };
 }
 
-// 금요일들(dates)의 15:30 KRX 종가. 가장 오래된 날짜가 나올 때까지 20일씩 넘긴다.
-async function fetchKrxCloses(code, oldest) {
-  const closes = new Map();
-  for (let page = 0; page < KRX_TREND_MAX_PAGES; page++) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), FCHART_TIMEOUT_MS);
-    let list;
-    try {
-      const resp = await fetch(`https://stock.naver.com/api/domestic/detail/${code}/trend?tradeType=KRX`
-        + `&startIdx=${page * KRX_TREND_PAGE}&pageSize=${KRX_TREND_PAGE}`,
-        { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json, text/plain, */*',
-                                                'Referer': 'https://stock.naver.com/' } });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      list = parseKrxTrend(await resp.json());
-    } finally {
-      clearTimeout(timeoutId);
-    }
-    if (!list.length) break;
-    list.forEach(r => closes.set(r.date, r.close));
-    if (list.some(r => r.date <= oldest) || list.length < KRX_TREND_PAGE) break;
+// 구 PC 화면 frgn.naver(외국인·기관 표) HTML → [{date, close}]. 첫 칸 'YYYY.MM.DD', 둘째 칸 종가.
+//    omakase.py 가 1순위로 쓰는 표이고, KRX 수급 JSON 과 값이 같다(2026-08-26 실측). 숫자·날짜만 읽으므로 EUC-KR 해독이 필요 없다.
+export function parseFrgnHtml(html) {
+  const out = [];
+  for (const tr of String(html || '').split(/<tr[\s>]/i).slice(1)) {
+    const tds = [...tr.split(/<\/tr>/i)[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)]
+      .map(m => m[1].replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim());
+    if (tds.length < 7 || !/^\d{4}\.\d{2}\.\d{2}$/.test(tds[0])) continue;
+    const close = Number(tds[1].replace(/[,\s]/g, ''));
+    if (close > 0) out.push({ date: tds[0].replace(/\./g, '-'), close });
   }
-  if (!closes.size) throw new Error('KRX 종가 0개');
-  return closes;
+  return out;
+}
+
+const NAVER_HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                        'Accept': 'application/json, text/plain, */*', 'Referer': 'https://stock.naver.com/' };
+
+async function timedFetch(u, headers) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FCHART_TIMEOUT_MS);
+  try {
+    const resp = await fetch(u, { signal: controller.signal, headers });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.text();
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// 15:30 KRX 종가 원천 — 위에서부터 차례로 시도한다(셋 다 KRX 정규장 종가, 20:00 값으로 대신하지 않는다).
+// 🔧 2026-12-12 오후 배포 뒤 화면에 값이 안 나왔다 — Worker 에서 ① 이 읽히지 않은 것으로 보여 ②·③ 을 덧붙이고
+//    응답에 어느 원천을 썼는지(src)와 실패 이유(krxError)를 남긴다.
+export const KRX_SOURCES = [
+  { name: 'trend', url: (code, page) => `https://stock.naver.com/api/domestic/detail/${code}/trend?tradeType=KRX`
+      + `&startIdx=${page * KRX_TREND_PAGE}&pageSize=${KRX_TREND_PAGE}`,
+    parse: text => parseKrxTrend(JSON.parse(text)) },
+  { name: 'frgn', url: (code, page) => `https://finance.naver.com/item/frgn.naver?code=${code}&page=${page + 1}`,
+    parse: parseFrgnHtml, headers: { 'User-Agent': NAVER_HEADERS['User-Agent'], 'Referer': 'https://finance.naver.com/' } },
+  { name: 'mobile', url: (code, page) => page ? null : `https://m.stock.naver.com/api/stock/${code}/trend`,
+    parse: text => parseKrxTrend(JSON.parse(text)) },
+];
+
+// 금요일들의 15:30 KRX 종가. 가장 오래된 날짜가 나올 때까지 쪽을 넘긴다. 원천 하나가 필요한 날짜를 덮으면 거기서 멈춘다.
+async function fetchKrxCloses(code, oldest) {
+  const errors = [];
+  for (const srcDef of KRX_SOURCES) {
+    const closes = new Map();
+    try {
+      for (let page = 0; page < KRX_TREND_MAX_PAGES; page++) {
+        const u = srcDef.url(code, page);
+        if (!u) break;
+        const list = srcDef.parse(await timedFetch(u, srcDef.headers || NAVER_HEADERS));
+        if (!list.length) break;
+        const before = closes.size;
+        list.forEach(r => closes.set(r.date, r.close));
+        if (closes.size === before || list.some(r => r.date <= oldest)) break;
+      }
+      if (!closes.size) throw new Error('0개');
+      return { closes, src: srcDef.name };
+    } catch (e) {
+      errors.push(`${srcDef.name}: ${String(e && e.message || e).slice(0, 60)}`);
+    }
+  }
+  throw new Error(errors.join(' / '));
 }
 
 async function fetchDailyBars(code, count) {
@@ -237,7 +278,7 @@ async function handleNextOpen(url, ctx) {
   if (!items.length) return new Response(JSON.stringify({ items: [] }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
   // v2 — 기준을 15:30 KRX 종가로 바꾼 뒤(2026-12-12 오후) 예전 기준(일봉 종가) 캐시를 쓰지 않는다.
-  const keyUrl = `https://next-open.cache/v2?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`;
+  const keyUrl = `https://next-open.cache/v3?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`;
   const key = new Request(keyUrl, { method: 'GET' });
   const cache = caches.default;
   const hit = await cache.match(key);
@@ -260,14 +301,15 @@ async function handleNextOpen(url, ctx) {
   await Promise.all([...byCode].map(async ([code, count]) => {
     const [bars, krx] = await Promise.all([
       fetchDailyBars(code, count).catch(() => null),
-      fetchKrxCloses(code, oldestByCode.get(code)).catch(() => null)]);
+      fetchKrxCloses(code, oldestByCode.get(code)).catch(e => ({ error: String(e && e.message || e) }))]);
     barsByCode.set(code, bars); krxByCode.set(code, krx);
   }));
 
   const out = items.map(it => {
     const bars = barsByCode.get(it.code), krx = krxByCode.get(it.code);
-    return { code: it.code, date: it.date,
-             ...(bars && krx ? nextOpenFromBars(bars, it.date, krx.get(it.date)) : { status: 'error' }) };
+    if (!bars) return { code: it.code, date: it.date, status: 'error', barsError: true };
+    if (!krx || krx.error) return { code: it.code, date: it.date, status: 'error', krxError: krx ? krx.error : 'unknown' };
+    return { code: it.code, date: it.date, src: krx.src, ...nextOpenFromBars(bars, it.date, krx.closes.get(it.date)) };
   });
   const allDone = out.every(x => x.status === 'ok' || x.status === 'nofri' || x.status === 'adjusted');
   const resp = json({ items: out }, allDone ? NEXT_OPEN_DONE_SEC : NEXT_OPEN_WAIT_SEC);
