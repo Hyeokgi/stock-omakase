@@ -123,17 +123,23 @@ function forClient(resp, ageSec) {
 // 🆕 2026-12-12 금요일 관측 — 지난 금요일 후보의 '금요일 KRX 종가 → 다음 거래일 KRX 시가' 변화.
 //    사용자 2026-12-12 "이 종목들의 그 다음주 월요일 시가와 차이를 보여주면 좋겟어" → 판정일 전 비열람 약속을 풀고
 //    "지금 바로 보여 줘". 시트(🌙금요일관측)에는 월요일 값이 없어서, Worker 가 네이버 일봉(fchart, 수정주가)을 읽는다.
-//    같은 계열의 금요일 종가와 다음 봉 시가로 % 를 내므로 수정주가 조정이 있어도 비율은 맞다.
+// 🔧 2026-12-12 오후 — 기준을 금요일 15:30 KRX 정규장 종가로 바꿨다. 네이버 일봉의 '종가' 는 NXT 를 합친 마지막 체결
+//    (20:00 무렵 값)이라 15:30 종가와 다르다(한컴위드 12/4 — 15:30 5,900 · 일봉 종가 5,670 · 월 시가 5,840 → +3.0% 로 잘못
+//    보였고 15:30 기준은 −1.0%). 15:30 종가는 네이버 수급 화면 자료(tradeType=KRX, omakase.py 가 쓰는 경로)의 closePrice 를
+//    쓰고, 다음 거래일 시가는 그대로 일봉 시가를 쓴다. KRX 종가를 못 읽으면 다른 값으로 대신하지 않고 error 로 둔다.
 //    요청: /api/next-open?q=005930:2026-12-04,000660:2026-11-27   (코드:금요일, 최대 40개)
 //    응답: { items: [{ code, date, status: 'ok'|'wait'|'nofri'|'error', friClose, nextDate, nextOpen, pct }] }
 //      ok    — 다음 거래일 시가가 있다(월요일이 휴장이면 그다음 거래일)
 //      wait  — 다음 거래일 봉이 아직 없다(월요일 09:00 전 등)
-//      nofri — 일봉에 그 금요일 봉이 없다(거래정지 등)
-//      error — 일봉을 못 읽었다
+//      nofri — 그 금요일의 KRX 종가나 일봉이 없다(거래정지 등)
+//      error — 일봉이나 KRX 종가를 못 읽었다
+//      adjusted — 일봉 종가와 KRX 종가가 30% 넘게 달라 수정주가 조정으로 보인다(비율을 믿을 수 없어 % 를 내지 않는다)
 const NEXT_OPEN_MAX = 40;
 const NEXT_OPEN_DONE_SEC = 12 * 3600;  // 모두 ok 면 값이 더 바뀌지 않는다
 const NEXT_OPEN_WAIT_SEC = 5 * 60;     // 대기 · 오류가 섞이면 5분 뒤 다시 읽는다
 const FCHART_TIMEOUT_MS = 8000;
+const KRX_TREND_PAGE = 20;             // 수급 화면 자료는 한 번에 20일씩 넘긴다(omakase.py 와 같은 크기)
+const KRX_TREND_MAX_PAGES = 5;         // 최대 100거래일 — 화면이 묻는 금요일(최근 12주)을 덮는다
 
 export function parseNextOpenQuery(q) {
   const out = [], seen = new Set();
@@ -159,13 +165,53 @@ export function parseFchartBars(xml) {
   return bars.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
-export function nextOpenFromBars(bars, date) {
+// 수급 화면 자료(tradeType=KRX) 한 쪽 → [{date, close}]. bizdate 'YYYYMMDD', closePrice 는 '5,900' 같은 글자일 수 있다.
+export function parseKrxTrend(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const x of list) {
+    const bd = String((x && x.bizdate) || '');
+    const close = Number(String((x && x.closePrice) ?? '').replace(/[,+\s]/g, ''));
+    if (!/^\d{8}$/.test(bd) || !(close > 0)) continue;
+    out.push({ date: `${bd.slice(0, 4)}-${bd.slice(4, 6)}-${bd.slice(6, 8)}`, close });
+  }
+  return out;
+}
+
+// krxClose = 그 금요일 15:30 KRX 종가. 다음 거래일 시가는 일봉에서 금요일 다음 봉의 시가.
+export function nextOpenFromBars(bars, date, krxClose) {
   const i = bars.findIndex(b => b.date === date);
-  if (i < 0 || !(bars[i].close > 0)) return { status: 'nofri' };
+  if (i < 0 || !(krxClose > 0)) return { status: 'nofri' };
   const fri = bars[i], nx = bars[i + 1];
-  if (!nx || !(nx.open > 0)) return { status: 'wait', friClose: fri.close };
-  return { status: 'ok', friClose: fri.close, nextDate: nx.date, nextOpen: nx.open,
-           pct: Math.round((nx.open / fri.close - 1) * 10000) / 100 };
+  if (fri.close > 0 && Math.abs(fri.close / krxClose - 1) > 0.3) return { status: 'adjusted', friClose: krxClose };
+  if (!nx || !(nx.open > 0)) return { status: 'wait', friClose: krxClose };
+  return { status: 'ok', friClose: krxClose, nextDate: nx.date, nextOpen: nx.open,
+           pct: Math.round((nx.open / krxClose - 1) * 10000) / 100 };
+}
+
+// 금요일들(dates)의 15:30 KRX 종가. 가장 오래된 날짜가 나올 때까지 20일씩 넘긴다.
+async function fetchKrxCloses(code, oldest) {
+  const closes = new Map();
+  for (let page = 0; page < KRX_TREND_MAX_PAGES; page++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), FCHART_TIMEOUT_MS);
+    let list;
+    try {
+      const resp = await fetch(`https://stock.naver.com/api/domestic/detail/${code}/trend?tradeType=KRX`
+        + `&startIdx=${page * KRX_TREND_PAGE}&pageSize=${KRX_TREND_PAGE}`,
+        { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json, text/plain, */*',
+                                                'Referer': 'https://stock.naver.com/' } });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      list = parseKrxTrend(await resp.json());
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    if (!list.length) break;
+    list.forEach(r => closes.set(r.date, r.close));
+    if (list.some(r => r.date <= oldest) || list.length < KRX_TREND_PAGE) break;
+  }
+  if (!closes.size) throw new Error('KRX 종가 0개');
+  return closes;
 }
 
 async function fetchDailyBars(code, count) {
@@ -190,7 +236,8 @@ async function handleNextOpen(url, ctx) {
   });
   if (!items.length) return new Response(JSON.stringify({ items: [] }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
-  const keyUrl = `https://next-open.cache/v1?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`;
+  // v2 — 기준을 15:30 KRX 종가로 바꾼 뒤(2026-12-12 오후) 예전 기준(일봉 종가) 캐시를 쓰지 않는다.
+  const keyUrl = `https://next-open.cache/v2?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`;
   const key = new Request(keyUrl, { method: 'GET' });
   const cache = caches.default;
   const hit = await cache.match(key);
@@ -207,17 +254,22 @@ async function handleNextOpen(url, ctx) {
     const days = Math.max(0, (today - Date.parse(it.date + 'T00:00:00+09:00')) / 86400000);
     byCode.set(it.code, Math.max(byCode.get(it.code) || 0, Math.min(500, Math.ceil(days * 0.75) + 10)));
   }
-  const barsByCode = new Map();
+  const oldestByCode = new Map();
+  for (const it of items) if (!oldestByCode.has(it.code) || it.date < oldestByCode.get(it.code)) oldestByCode.set(it.code, it.date);
+  const barsByCode = new Map(), krxByCode = new Map();
   await Promise.all([...byCode].map(async ([code, count]) => {
-    try { barsByCode.set(code, await fetchDailyBars(code, count)); }
-    catch (e) { barsByCode.set(code, null); }
+    const [bars, krx] = await Promise.all([
+      fetchDailyBars(code, count).catch(() => null),
+      fetchKrxCloses(code, oldestByCode.get(code)).catch(() => null)]);
+    barsByCode.set(code, bars); krxByCode.set(code, krx);
   }));
 
   const out = items.map(it => {
-    const bars = barsByCode.get(it.code);
-    return { code: it.code, date: it.date, ...(bars ? nextOpenFromBars(bars, it.date) : { status: 'error' }) };
+    const bars = barsByCode.get(it.code), krx = krxByCode.get(it.code);
+    return { code: it.code, date: it.date,
+             ...(bars && krx ? nextOpenFromBars(bars, it.date, krx.get(it.date)) : { status: 'error' }) };
   });
-  const allDone = out.every(x => x.status === 'ok' || x.status === 'nofri');
+  const allDone = out.every(x => x.status === 'ok' || x.status === 'nofri' || x.status === 'adjusted');
   const resp = json({ items: out }, allDone ? NEXT_OPEN_DONE_SEC : NEXT_OPEN_WAIT_SEC);
   if (!out.every(x => x.status === 'error')) ctx.waitUntil(cache.put(key, resp.clone()).catch(() => {}));
   return forClient(resp, 0);
