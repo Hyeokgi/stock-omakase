@@ -528,6 +528,13 @@
   .fri-up { color: var(--up); font-weight: 800; }
   .fri-down { color: var(--down); font-weight: 800; }
   .fri-count { display: flex; gap: 8px; }
+  /* 📈 2026-12-12 리포트 탭 — 최근 리포트 종목 성과. 홈 카드 모양을 그대로 쓰고 오른쪽에 수익률만 크게 둔다. */
+  .perf-pct { font-size: 15px; font-weight: 800; white-space: nowrap; text-align: right; color: var(--text-3); }
+  .perf-pct.up { color: var(--up); }
+  .perf-pct.down { color: var(--down); }
+  .perf-sum { font-size: 12px; color: var(--text-2); }
+  .perf-sum .up { color: var(--up); font-weight: 800; }
+  .perf-sum .down { color: var(--down); font-weight: 800; }
   .fri-count > div { flex: 1; text-align: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 4px; background: var(--surface); }
   .fri-count b { display: block; font-size: 18px; color: var(--text); }
   .fri-count span { font-size: 11px; color: var(--text-3); }
@@ -642,6 +649,8 @@
   <div class="tab-notice">📢 본 리포트는 매일 오후 3시 10분에 업로드됩니다.</div>
   <!-- ⚖️ 2026-10-30 리포트는 AI 가 고른 종목이라 고지를 맨 앞에 둔다. -->
   <div class="disclosure" role="note">⚖️ 개인 연구 기록입니다. 화면의 신호 · 점수 · 목표가 · 손절가는 기계적 계산 결과이며 특정 종목의 매수 · 매도 권유가 아닙니다. 과거 결과는 미래 수익을 보장하지 않고, 투자 판단과 손실 책임은 이용자 본인에게 있습니다. 이 앱은 금융투자업 · 유사투자자문 서비스가 아닙니다.</div>
+  <!-- 📈 2026-12-12 최근 리포트 종목(단기 · 장기) 성과 — 발행일 다음 거래일 시가 → 최근가 -->
+  <div id="reportPerf"></div>
   <main id="reportList"></main>
 </div>
 
@@ -752,6 +761,19 @@ const DEMO_SCANNER = [
   {name:"하림", market:"KRX", code:"136480", price:2700, change:-0.92, theme:"육계", themeAge:"과거", tajeom:"🔍 칼만 전환 · 관심 | 🟢 전환", ai:"AI 브리핑 대기중", v1:40, v2:19, supply:"⚪ 평년 0.6배 · 프로그램 -0.1억", high52:3565, flow:"🏦기(5일) +0.1억 · 🌎외(5일) -4.5억", target:"2,870", stop:"2,614", after:"+0.19% (2,705원)"}
 ];
 
+// 📈 2026-12-12 리포트 종목 성과 시험 자료(연동 전 화면 확인용 — 실제 종목 · 수익률 아님)
+const DEMO_REPORT_HISTORY = [
+  {date:"2026-07-02", ch:"short", code:"005930", name:"삼성전자"}, {date:"2026-07-01", ch:"short", code:"000660", name:"SK하이닉스"},
+  {date:"2026-06-30", ch:"short", code:"035420", name:"NAVER"},
+  {date:"2026-07-02", ch:"long", code:"005380", name:"현대차"}, {date:"2026-06-29", ch:"long", code:"373220", name:"LG에너지솔루션"}
+];
+const DEMO_PICK_PERF = {
+  "005930:2026-07-02": {status:"wait"},
+  "000660:2026-07-01": {status:"ok", entryDate:"2026-07-02", entryOpen:301000, lastDate:"2026-07-03", last:312500, days:2, pct:3.82},
+  "035420:2026-06-30": {status:"ok", entryDate:"2026-07-01", entryOpen:221000, lastDate:"2026-07-03", last:214500, days:3, pct:-2.94},
+  "005380:2026-07-02": {status:"wait"},
+  "373220:2026-06-29": {status:"ok", entryDate:"2026-06-30", entryOpen:352000, lastDate:"2026-07-03", last:369000, days:4, pct:4.83}
+};
 const DEMO_REPORT = [
   {date:"2026-07-02", url:"https://drive.google.com/uc?id=demo0702"}, {date:"2026-07-01", url:"https://drive.google.com/uc?id=demo0701"},
   {date:"2026-06-30", url:"https://drive.google.com/uc?id=demo0630"}, {date:"2026-06-29", url:"https://drive.google.com/uc?id=demo0629"},
@@ -1204,7 +1226,98 @@ function enableRowKeyboard(row) {
   });
 }
 
+// 📈 2026-12-12 리포트 탭 — 최근 리포트 종목(단기 · 장기) 성과.
+//    사용자 2026-12-12 "리포트탭에도 최근 단기, 장기 종목의 성과를 확인할 수 있게 띄워줘".
+//    종목 목록은 GAS reportHistory 키(시트 '백테스트_로그' 의 리포트TOP2_단기/장기 행: date · ch · code · name).
+//    그날 발행분이 아직 시트에 없으면 홈과 같은 reportBoard 발행 종목으로 채운다.
+//    수익률은 Worker /api/pick-perf 가 네이버 일봉으로 계산한다 — 기준은 백테스트_로그와 같은 '발행일 다음 거래일 시가',
+//    끝값은 일봉의 마지막 값(장중엔 현재가, 저녁엔 NXT 포함 마지막 체결). 각 갈래 최근 10개.
+const PICK_PERF_SHOW = 10;
+const PICK_PERF_REFRESH_MS = 5 * 60 * 1000;   // 최근가가 바뀌므로 값이 있어도 5분마다 다시 받는다
+const pickPerfCache = {};                     // 'code:date' → { status, pct, entryDate, entryOpen, lastDate, last, days, at }
+let pickPerfInFlight = false;
+function reportPickGroups() {
+  const demo = !liveData;
+  const hist = demo ? DEMO_REPORT_HISTORY : (Array.isArray(liveData.reportHistory) ? liveData.reportHistory : []);
+  const seen = new Set(), groups = { short: [], long: [] };
+  const add = (date, ch, code, name) => {
+    const c = String(code || '').replace(/'/g, '').trim().padStart(6, '0'), d = String(date || '').slice(0, 10);
+    if (!groups[ch] || !/^[0-9A-Z]{6}$/.test(c) || !/^\d{4}-\d{2}-\d{2}$/.test(d) || seen.has(`${ch}:${c}:${d}`)) return;
+    seen.add(`${ch}:${c}:${d}`);
+    groups[ch].push({ date: d, code: c, name: name || c });
+  };
+  hist.forEach(h => add(h.date, h.ch, h.code, h.name));
+  const board = !demo && liveData.reportBoard;
+  if (board && board.published && board.picks) ['short', 'long'].forEach(k => { const p = board.picks[k]; if (p && p.code) add(board.date, k, p.code, p.name); });
+  Object.keys(groups).forEach(k => {
+    groups[k].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    groups[k] = groups[k].slice(0, PICK_PERF_SHOW);
+  });
+  return { groups, hasSource: demo || Array.isArray(liveData.reportHistory) };
+}
+async function loadPickPerf(keys) {
+  const need = keys.filter(k => { const v = pickPerfCache[k]; return !v || Date.now() - v.at > PICK_PERF_REFRESH_MS; });
+  if (!need.length || pickPerfInFlight) return;
+  pickPerfInFlight = true;
+  let changed = false;
+  try {
+    const res = await fetch(withCacheBust(`/api/pick-perf?q=${encodeURIComponent(need.join(','))}`), { cache: 'no-store' });
+    const data = await res.json();
+    const got = new Map((data.items || []).map(x => [`${x.code}:${x.date}`, x]));
+    need.forEach(k => {
+      const x = got.get(k) || { status: 'error' }, prev = pickPerfCache[k];
+      if (!prev || prev.status !== x.status || prev.pct !== x.pct || prev.last !== x.last) changed = true;
+      pickPerfCache[k] = { ...x, at: Date.now() };
+    });
+  } catch (err) {
+    need.forEach(k => { if (!pickPerfCache[k]) changed = true; pickPerfCache[k] = { ...(pickPerfCache[k] || { status: 'error' }), at: Date.now() }; });
+  } finally {
+    pickPerfInFlight = false;
+  }
+  if (changed && currentTab === 'report') renderReportPerf();
+}
+function mdLabel(d) { const p = String(d || '').split('-'); return p.length === 3 ? `${Number(p[1])}/${Number(p[2])}` : ''; }
+function renderReportPerf() {
+  const box = document.getElementById('reportPerf');
+  if (!box) return;
+  const { groups, hasSource } = reportPickGroups();
+  const perfOf = (code, date) => (!liveData ? DEMO_PICK_PERF : pickPerfCache)[`${code}:${date}`];
+  let html = `<section class="home-sec"><div class="home-sec-head"><span class="home-sec-title">📈 최근 리포트 종목 성과</span>`
+           + `<span class="home-sec-sub">각 최근 ${PICK_PERF_SHOW}개</span></div>`
+           + `<div class="home-sec-sub" style="margin:-4px 0 8px;">수익률 기준: 리포트 발행 <b>다음 거래일 시가</b>(백테스트와 같은 진입가)에서 <b>최근가</b>까지. `
+           + `최근가는 네이버 일봉의 마지막 값입니다(장중엔 현재가, 저녁엔 NXT 거래 포함).</div>`;
+  [['short', '단기 — 신규 테마 · 기술적'], ['long', '장기 추세추종 — 바닥 · 코어픽']].forEach(([k, t]) => {
+    const list = groups[k];
+    const oks = list.map(p => perfOf(p.code, p.date)).filter(v => v && v.status === 'ok' && v.pct != null);
+    const ups = oks.filter(v => v.pct > 0).length;
+    const avg = oks.length ? oks.reduce((a, v) => a + Number(v.pct), 0) / oks.length : null;
+    const sum = oks.length ? `<span class="perf-sum">${oks.length}개 중 상승 ${ups} · 평균 <span class="${avg > 0 ? 'up' : avg < 0 ? 'down' : ''}">${escHtml(fmtPct(avg))}</span></span>` : '';
+    html += `<div class="home-card"><div class="home-ch-title" style="display:flex; justify-content:space-between; gap:8px;"><span>${t}</span>${sum}</div>`;
+    if (!list.length) {
+      html += `<div class="home-empty">${hasSource ? '최근 리포트 종목이 없습니다.' : '리포트 종목 기록을 아직 받지 못했습니다. 다음 갱신 후 다시 확인해주세요.'}</div>`;
+    }
+    list.forEach(p => {
+      const v = perfOf(p.code, p.date);
+      let meta = `${mdLabel(p.date)} 발행`, pct = '…', cls = '';
+      if (v && v.status === 'ok') {
+        meta += ` · ${mdLabel(v.entryDate)} 시가 ${fmtPrice(v.entryOpen)} → ${fmtPrice(v.last)} (${mdLabel(v.lastDate)}) · ${v.days}거래일`;
+        pct = fmtPct(v.pct); cls = v.pct > 0 ? 'up' : v.pct < 0 ? 'down' : '';
+      } else if (v && v.status === 'wait') { meta += ' · 다음 거래일 시가 대기'; pct = '대기'; }
+      else if (v) { meta += ' · 시세를 못 읽음'; pct = '–'; }
+      html += `<div class="home-row" data-code="${escHtml(p.code)}"><div class="home-row-main"><span class="home-row-name">${escHtml(p.name)} <span class="home-row-meta">${escHtml(p.code)}</span></span>`
+            + `<span class="home-row-meta">${escHtml(meta)}</span></div><span class="perf-pct mono ${cls}">${escHtml(pct)}</span></div>`;
+    });
+    html += `</div>`;
+  });
+  html += `<div class="home-sec-sub" style="margin-top:6px;">수수료 · 세금은 빼지 않았고, 손절가 · 목표가에서 팔았다고 보지 않은 단순 보유 기준입니다.</div></section>`
+        + `<div class="home-sec" style="margin-bottom:8px;"><div class="home-sec-head"><span class="home-sec-title">📄 발행 리포트</span></div></div>`;
+  box.innerHTML = html;
+  box.querySelectorAll('[data-code]').forEach(el => { enableRowKeyboard(el); el.addEventListener('click', () => openNaver(el.dataset.code)); });
+  if (liveData) loadPickPerf([...groups.short, ...groups.long].map(p => `${p.code}:${p.date}`));
+}
+
 function renderReport() {
+  renderReportPerf();
   const rows = D('report', DEMO_REPORT);
   const list = document.getElementById('reportList');
   list.innerHTML = '';
