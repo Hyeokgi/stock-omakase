@@ -93,6 +93,10 @@ assert.equal(seenTargets.length, 2, '날짜가 다르면 다른 자료');
 // 11) GAS 가 느려도 25초까지는 기다린다(12초에서 끊던 것) — 시간제한 상수만 확인
 const src = await (await import('node:fs/promises')).readFile(new URL('../src/index.js', import.meta.url), 'utf8');
 assert.match(src, /const TIMEOUT_MS = 25000;/);
+// 11-2) 사본이 없을 때(처음 · GAS 주소 변경 직후)는 55초까지 기다리고, 뒤에서 받는 갱신은 25초 그대로
+assert.match(src, /const FIRST_FETCH_TIMEOUT_MS = 55000;/);
+assert.match(src, /refresh\(target, key, cache, FIRST_FETCH_TIMEOUT_MS\)/);
+assert.match(src, /ctx\.waitUntil\(refresh\(target, key, cache\)\.catch/);
 
 // 12) 2026-12-12 금요일 후보의 다음 거래일 시가(/api/next-open) — 네이버 일봉을 가짜로
 const { parseNextOpenQuery, parseFchartBars, nextOpenFromBars } = mod;
