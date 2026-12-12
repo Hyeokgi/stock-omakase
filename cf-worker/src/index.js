@@ -47,6 +47,10 @@ const STALE_SEC = 6 * 3600;
 //    매번 502 → 화면 재시도 3회 모두 실패 → '연동 실패(이전 데이터 유지)' 로 갱신이 멈췄다.
 //    뒤에서 받는 갱신(waitUntil)은 응답 뒤 30초까지 살아 있으므로 그 안에 끝나도록 25초로 둔다.
 const TIMEOUT_MS = 25000;
+// 🔧 2026-12-12 저장된 사본이 하나도 없을 때(처음 · GAS 주소를 바꾼 직후)는 화면이 어차피 기다리고 있으니 55초까지 기다린다.
+//    GAS 자체 캐시(60초)가 비어 있을 때 첫 호출이 32.6초 걸린 실측이 있다(PC 확인). 25초에서 끊으면 502 만 남고
+//    새 주소의 첫 사본이 생기지 않는다. 뒤에서 받는 갱신은 waitUntil 30초 한도 때문에 위 25초를 그대로 쓴다.
+const FIRST_FETCH_TIMEOUT_MS = 55000;
 // 🔧 2026-12-12 화면은 브라우저 캐시를 깨려고 매 요청에 `_ts=시각` 을 붙인다. 이것까지 캐시 열쇠에 넣으면
 //    요청마다 열쇠가 달라 20초 캐시도 '직전 사본 먼저' 도 한 번도 맞지 않고 매번 GAS 를 기다렸다.
 //    GAS 로 넘기는 주소와 캐시 열쇠에서 뺀다(GAS 는 이 값을 쓰지 않는다).
@@ -82,7 +86,7 @@ async function handleApi(url, env, ctx) {
     return forClient(hit, age);
   }
   try {
-    return forClient(await refresh(target, key, cache), 0);
+    return forClient(await refresh(target, key, cache, FIRST_FETCH_TIMEOUT_MS), 0);
   } catch (e) {
     const timedOut = e.name === 'AbortError';
     return new Response(JSON.stringify({ error: String(e), timedOut }), { status: 502 });
@@ -90,9 +94,9 @@ async function handleApi(url, env, ctx) {
 }
 
 // GAS 를 한 번 불러 정상 응답(200 · JSON · error 칸 없음)만 캐시에 넣는다. 반환은 받은 그대로.
-async function refresh(target, key, cache) {
+async function refresh(target, key, cache, timeoutMs = TIMEOUT_MS) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let resp, body;
   try {
     resp = await fetch(target, { signal: controller.signal, cf: { cacheTtl: 0, cacheEverything: false } });
