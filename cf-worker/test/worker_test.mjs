@@ -146,5 +146,17 @@ assert.equal(fchartCalls.length, 1, '값이 다 나온 묶음은 오래 캐시')
 j = await (await getNO('')).json();
 assert.deepEqual(j, { items: [] });
 
+// 🆕 2026-12-12 화면(HTML)은 no-cache 로 내보내 휴대폰이 예전 화면을 붙들지 않게 한다. 다른 파일은 그대로.
+{
+  const htmlEnv = { ...env, ASSETS: { fetch: async () => new Response('<html>', { headers: { 'Content-Type': 'text/html; charset=utf-8', 'ETag': '"abc"' } }) } };
+  let a = await W.fetch(new Request('https://app.example/'), htmlEnv, ctx);
+  assert.equal(a.headers.get('Cache-Control'), 'no-cache');
+  assert.equal(a.headers.get('ETag'), '"abc"', 'ETag 는 그대로 둔다(새 버전 확인에 쓴다)');
+  assert.equal(await a.text(), '<html>');
+  const pngEnv = { ...env, ASSETS: { fetch: async () => new Response('x', { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' } }) } };
+  a = await W.fetch(new Request('https://app.example/icon.png'), pngEnv, ctx);
+  assert.equal(a.headers.get('Cache-Control'), 'public, max-age=3600');
+}
+
 Date.now = realNow;
 console.log('worker ok');

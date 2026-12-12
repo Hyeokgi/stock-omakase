@@ -11,7 +11,7 @@ export default {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return handleApi(url, env, ctx);
     }
-    return env.ASSETS.fetch(request);
+    return htmlNoCache(await env.ASSETS.fetch(request));
   },
 
   // 🆕 2026-10-29 [예열] 평일 장중 · 저녁(KST 08~20시) 5분마다 기본 /api 를 한 번 받아 둔다.
@@ -21,6 +21,15 @@ export default {
     if (!env.GAS_URL) return;
     ctx.waitUntil(refresh(env.GAS_URL, cacheKeyFor(env.GAS_URL), caches.default).catch(() => {}));
   }
+}
+
+// 🆕 2026-12-12 화면(HTML)은 브라우저가 저장해 두고 쓰지 말고 매번 서버에 바뀌었는지 묻게 한다(no-cache = 저장은 하되 재확인).
+//    휴대폰에서 새로 배포한 화면 대신 예전 화면이 남는 일을 줄인다. 그림 · 아이콘 등 다른 파일은 건드리지 않는다.
+export function htmlNoCache(resp) {
+  if (!/text\/html/i.test(resp.headers.get('Content-Type') || '')) return resp;
+  const r = new Response(resp.body, resp);
+  r.headers.set('Cache-Control', 'no-cache');
+  return r;
 }
 
 // [짧은 캐시] 20초 이내 재요청(재시도/연속 새로고침/여러 사용자)은 GAS를 다시 안 타고 바로 응답
