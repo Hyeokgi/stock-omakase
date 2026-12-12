@@ -158,5 +158,46 @@ assert.deepEqual(j, { items: [] });
   assert.equal(a.headers.get('Cache-Control'), 'public, max-age=3600');
 }
 
+// 🆕 2026-12-12 리포트 종목 성과(/api/pick-perf) — 발행일 다음 거래일 시가 → 최근 봉 종가
+{
+  const { pickPerfFromBars } = mod;
+  const pb = parseFchartBars('<item data="20261204|100|110|90|100|1" /><item data="20261207|120|130|110|125|1" />'
+    + '<item data="20261208|126|140|120|138|1" /><item data="20261211|130|150|129|150|1" />');
+  assert.deepEqual(pickPerfFromBars(pb, '2026-12-04'),
+    { status: 'ok', entryDate: '2026-12-07', entryOpen: 120, lastDate: '2026-12-11', last: 150, days: 3, pct: 25 },
+    '12/4 발행 → 12/7 시가 120 에서 최근 종가 150 = +25%, 3거래일');
+  assert.equal(pickPerfFromBars(pb, '2026-12-11').status, 'wait', '발행 당일은 다음 날 시가를 기다린다');
+  assert.equal(pickPerfFromBars(pb, '2026-12-05').entryDate, '2026-12-07', '발행일 봉이 없어도 그다음 거래일 시가');
+  assert.equal(pickPerfFromBars(pb, '2026-11-20').status, 'nodate', '받은 일봉이 발행일까지 안 가면 nodate');
+  assert.equal(pickPerfFromBars([], '2026-12-04').status, 'nodate');
+  const down = parseFchartBars('<item data="20261208|100|100|100|100|1" /><item data="20261209|200|200|150|150|1" />');
+  assert.equal(pickPerfFromBars(down, '2026-12-08').pct, -25, '하락도 음수로');
+
+  Date.now = realNow;
+  store.clear();
+  let calls2 = [];
+  globalThis.fetch = async (t) => {
+    const u = String(t); calls2.push(u);
+    if (u.includes('symbol=999999')) return new Response('down', { status: 503 });
+    return new Response('<item data="20261204|100|110|90|100|1" /><item data="20261207|120|130|110|125|1" /><item data="20261211|130|150|129|150|1" />');
+  };
+  const getPP = async q => W.fetch(new Request('https://app.example/api/pick-perf?q=' + encodeURIComponent(q)), env, ctx);
+  let rr = await getPP('005930:2026-12-04,005930:2026-12-11,999999:2026-12-04');
+  let jj = await rr.json();
+  assert.equal(calls2.length, 2, '종목마다 한 번만 읽고 GAS 는 부르지 않는다');
+  assert.deepEqual(jj.items.map(x => x.status), ['ok', 'wait', 'error']);
+  assert.equal(jj.items[0].pct, 25);
+  assert.equal(rr.headers.get('Cache-Control'), 'no-store');
+  await Promise.all(pending.splice(0));
+  Date.now = () => realNow() + 60_000;
+  await getPP('999999:2026-12-04,005930:2026-12-11,005930:2026-12-04');
+  assert.equal(calls2.length, 2, '5분 안에는 캐시(순서가 달라도 같은 열쇠)');
+  Date.now = () => realNow() + 6 * 60_000;
+  await getPP('005930:2026-12-04,005930:2026-12-11,999999:2026-12-04');
+  assert.equal(calls2.length, 4, '5분이 지나면 최근가를 다시 읽는다');
+  await Promise.all(pending.splice(0));
+  assert.deepEqual(await (await getPP('')).json(), { items: [] });
+}
+
 Date.now = realNow;
 console.log('worker ok');

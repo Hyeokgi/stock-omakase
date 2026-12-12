@@ -7,6 +7,10 @@ export default {
     if (url.pathname === '/api/next-open') {
       return handleNextOpen(url, ctx);
     }
+    // 🆕 2026-12-12 리포트 탭 — 최근 리포트 종목의 '다음 거래일 시가 → 최근가' 수익률(네이버 일봉).
+    if (url.pathname === '/api/pick-perf') {
+      return handlePickPerf(url, ctx);
+    }
     // /api 로 오는 요청만 GAS로 전달 (데이터), 그 외에는 화면(정적 파일) 서빙
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return handleApi(url, env, ctx);
@@ -230,6 +234,65 @@ async function handleNextOpen(url, ctx) {
   });
   const allDone = out.every(x => x.status === 'ok' || x.status === 'nofri');
   const resp = json({ items: out }, allDone ? NEXT_OPEN_DONE_SEC : NEXT_OPEN_WAIT_SEC);
+  if (!out.every(x => x.status === 'error')) ctx.waitUntil(cache.put(key, resp.clone()).catch(() => {}));
+  return forClient(resp, 0);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🆕 2026-12-12 리포트 탭 — 최근 리포트 종목(단기 · 장기)의 성과.
+//    사용자 2026-12-12 "리포트탭에도 최근 단기, 장기 종목의 성과를 확인할 수 있게 띄워줘".
+//    종목 목록(발행일 · 채널 · 종목)은 GAS reportHistory 키(시트 '백테스트_로그' 의 리포트TOP2 행)가 준다.
+//    수익률은 백테스트_로그와 같은 진입 규약 — 발행일 다음 거래일 시가 — 을 기준으로, 최근 일봉 종가(장중엔 현재가)까지.
+//    요청: /api/pick-perf?q=005930:2026-12-08,000660:2026-12-01   (코드:발행일, 최대 40개)
+//    응답: { items: [{ code, date, status: 'ok'|'wait'|'nodate'|'error', entryDate, entryOpen, lastDate, last, days, pct }] }
+//      ok     — 다음 거래일 시가가 있다. days 는 진입일부터 최근 봉까지 거래일 수(진입일 당일 = 1)
+//      wait   — 발행일 다음 거래일 봉이 아직 없다(발행 당일 · 다음 날 09:00 전)
+//      nodate — 받은 일봉이 발행일까지 거슬러 가지 않는다
+//      error  — 일봉을 못 읽었다
+const PICK_PERF_MAX = 40;
+const PICK_PERF_CACHE_SEC = 5 * 60;    // 최근가가 계속 바뀌므로 5분
+
+export function pickPerfFromBars(bars, date) {
+  if (!bars.length || bars[0].date > date) return { status: 'nodate' };
+  const i = bars.findIndex(b => b.date > date && b.open > 0);
+  if (i < 0) return { status: 'wait' };
+  const entry = bars[i], last = bars[bars.length - 1];
+  if (!(last.close > 0)) return { status: 'error' };
+  return { status: 'ok', entryDate: entry.date, entryOpen: entry.open, lastDate: last.date, last: last.close,
+           days: bars.length - i, pct: Math.round((last.close / entry.open - 1) * 10000) / 100 };
+}
+
+async function handlePickPerf(url, ctx) {
+  const items = parseNextOpenQuery(url.searchParams.get('q')).slice(0, PICK_PERF_MAX);
+  if (!items.length) return new Response(JSON.stringify({ items: [] }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+  const key = new Request(`https://pick-perf.cache/v1?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`, { method: 'GET' });
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) {
+    const age = (Date.now() - Number(hit.headers.get('X-Fetched-At') || 0)) / 1000;
+    if (age <= PICK_PERF_CACHE_SEC) return forClient(hit, age);
+  }
+
+  const today = Date.now();
+  const byCode = new Map();
+  for (const it of items) {
+    const days = Math.max(0, (today - Date.parse(it.date + 'T00:00:00+09:00')) / 86400000);
+    byCode.set(it.code, Math.max(byCode.get(it.code) || 0, Math.min(500, Math.ceil(days * 0.75) + 10)));
+  }
+  const barsByCode = new Map();
+  await Promise.all([...byCode].map(async ([code, count]) => {
+    try { barsByCode.set(code, await fetchDailyBars(code, count)); }
+    catch (e) { barsByCode.set(code, null); }
+  }));
+
+  const out = items.map(it => {
+    const bars = barsByCode.get(it.code);
+    return { code: it.code, date: it.date, ...(bars ? pickPerfFromBars(bars, it.date) : { status: 'error' }) };
+  });
+  const resp = new Response(JSON.stringify({ items: out }), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${PICK_PERF_CACHE_SEC}`, 'X-Fetched-At': String(Date.now()) }
+  });
   if (!out.every(x => x.status === 'error')) ctx.waitUntil(cache.put(key, resp.clone()).catch(() => {}));
   return forClient(resp, 0);
 }
