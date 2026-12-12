@@ -95,7 +95,7 @@ const src = await (await import('node:fs/promises')).readFile(new URL('../src/in
 assert.match(src, /const TIMEOUT_MS = 25000;/);
 
 // 12) 2026-12-12 금요일 후보의 다음 거래일 시가(/api/next-open) — 기준은 금요일 15:30 KRX 종가
-const { parseNextOpenQuery, parseFchartBars, parseKrxTrend, nextOpenFromBars } = mod;
+const { parseNextOpenQuery, parseFchartBars, parseKrxTrend, parseFrgnHtml, nextOpenFromBars } = mod;
 assert.deepEqual(parseNextOpenQuery('005930:2026-12-04,bad,0001A0:2026-11-27,005930:2026-12-04,12345:2026-12-04'),
   [{ code: '005930', date: '2026-12-04' }, { code: '0001A0', date: '2026-11-27' }], '형식이 틀리거나 겹치는 것은 버린다');
 assert.deepEqual(parseKrxTrend([{ bizdate: '20261204', closePrice: '5,900' }, { bizdate: 'x', closePrice: '1' }, { bizdate: '20261203', closePrice: 0 }]),
@@ -132,6 +132,7 @@ globalThis.fetch = async (t) => {
     const start = Number(/startIdx=(\d+)/.exec(u)[1]);
     return new Response(JSON.stringify(start ? [] : (trendRows[code] || []).map(([bizdate, closePrice]) => ({ bizdate, closePrice }))));
   }
+  if (u.startsWith('https://finance.naver.com/') || u.startsWith('https://m.stock.naver.com/')) return new Response('nope', { status: 403 });
   fchartCalls.push(u);
   if (u.includes('symbol=999999')) return new Response('down', { status: 503 });
   if (u.includes('symbol=005930') || u.includes('symbol=777777')) return new Response('<item data="20261204|10000|12500|9800|12260|500" /><item data="20261207|12800|13000|11900|12000|300" /><item data="20261211|11000|11500|10500|11200|200" />');
@@ -164,10 +165,39 @@ await getNO('005930:2026-12-04');
 assert.equal(fchartCalls.length, 1, '값이 다 나온 묶음은 오래 캐시');
 // 예전 기준(v1) 캐시 열쇠는 쓰지 않는다
 const srcNow = await (await import('node:fs/promises')).readFile(new URL('../src/index.js', import.meta.url), 'utf8');
-assert.match(srcNow, /next-open\.cache\/v2\?q=/);
+assert.match(srcNow, /next-open\.cache\/v3\?q=/);
 // 빈 요청
 j = await (await getNO('')).json();
 assert.deepEqual(j, { items: [] });
+
+// 13) 2026-12-12 배포 뒤 모든 줄 '–' — Worker 에서 KRX 수급 JSON 이 막히면 frgn.naver 표 → 모바일 순서로 읽는다
+const FRGN = (rows) => '<table class="type2"><tr><th>날짜</th></tr>' + rows.map(([d, c]) =>
+  `<tr onMouseOver="x"><td class="tc"><span class="tah p10 gray03">${d}</span></td>`
+  + `<td class="num"><span class="tah p11">${c}</span></td><td class="num"><img src="x"><span class="tah p11 nv01">50</span></td>`
+  + `<td class="num"><span class="tah p11 nv01">-0.84%</span></td><td class="num"><span class="tah p11">123,456</span></td>`
+  + `<td class="num"><span class="tah p11 red01">+1,000</span></td><td class="num"><span class="tah p11 nv01">-2,000</span></td>`
+  + `<td class="num"><span class="tah p11">1,234</span></td><td class="num"><span class="tah p11">3.21%</span></td></tr>`).join('')
+  + '<tr><td colspan="9">&nbsp;</td></tr></table>';
+assert.deepEqual(parseFrgnHtml(FRGN([['2026.12.04', '5,900'], ['2026.12.03', '6,010']])),
+  [{ date: '2026-12-04', close: 5900 }, { date: '2026-12-03', close: 6010 }], 'frgn 표의 날짜 · 종가');
+Date.now = realNow; store.clear();
+let seen = [];
+globalThis.fetch = async (t) => {
+  const u = String(t); seen.push(u);
+  if (u.startsWith('https://stock.naver.com/')) return new Response('blocked', { status: 403 });
+  if (u.startsWith('https://finance.naver.com/item/frgn.naver?code=123456')) {
+    const page = Number(/page=(\d+)/.exec(u)[1]);
+    return new Response(page === 1 ? FRGN([['2026.12.11', '6,100'], ['2026.12.04', '5,900']]) : '<table></table>');
+  }
+  if (u.startsWith('https://finance.naver.com/')) return new Response('nope', { status: 403 });
+  if (u.startsWith('https://m.stock.naver.com/')) return new Response('nope', { status: 403 });
+  return new Response('<item data="20261204|5600|6000|5500|5670|1" /><item data="20261207|5840|5900|5700|5800|1" />');
+};
+j = await (await getNO('123456:2026-12-04,654321:2026-12-04')).json();
+assert.equal(j.items[0].status, 'ok'); assert.equal(j.items[0].pct, -1.02); assert.equal(j.items[0].src, 'frgn', 'KRX JSON 이 막히면 frgn 표로');
+assert.equal(j.items[1].status, 'error');
+assert.match(j.items[1].krxError, /trend: HTTP 403 .* frgn: HTTP 403 .* mobile: HTTP 403/, '세 원천이 모두 막히면 이유를 남긴다');
+assert.ok(!seen.some(u => u.includes('frgn.naver?code=123456&page=2')), '필요한 금요일이 나오면 쪽 넘김을 멈춘다');
 
 Date.now = realNow;
 console.log('worker ok');

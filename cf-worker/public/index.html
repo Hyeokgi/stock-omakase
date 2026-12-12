@@ -1695,7 +1695,7 @@ async function loadNextOpens(keys) {
       const x = got.get(k) || { status: 'error' };
       const prev = nextOpenCache[k];
       if (!prev || prev.status !== x.status || prev.pct !== x.pct) changed = true;
-      nextOpenCache[k] = { status: x.status, pct: x.pct, nextDate: x.nextDate, at: Date.now() };
+      nextOpenCache[k] = { status: x.status, pct: x.pct, nextDate: x.nextDate, krxError: x.krxError, at: Date.now() };
     });
   } catch (err) {
     need.forEach(k => { if (!nextOpenCache[k]) changed = true; nextOpenCache[k] = { status: 'error', at: Date.now() }; });
@@ -1703,6 +1703,14 @@ async function loadNextOpens(keys) {
     nextOpenInFlight = false;
   }
   if (changed && currentTab === 'friday') renderFriday();
+}
+// 15:30 종가를 못 읽은 줄이 있으면 그 이유를 한 줄로 보여 준다(화면만 보고도 원인을 알 수 있게).
+function nextOpenErrorNote(ws) {
+  const errs = [];
+  ws.forEach(x => (x.picks || []).forEach(p => { const v = nextOpenCache[`${friCode(p.code)}:${x.date}`];
+    if (v && v.status === 'error') errs.push(v.krxError || '일봉'); }));
+  if (!errs.length) return '';
+  return `<div class="home-sec-sub" style="margin-top:4px;">15:30 종가를 못 읽은 종목 ${errs.length}개 — ${escHtml(String(errs[0]).slice(0, 120))}</div>`;
 }
 // 금요일(YYYY-MM-DD) 다음 거래일 시가 표시 — 월요일이 아니면(휴장) 그 날짜와 요일을 붙인다.
 function nextOpenMeta(code, date) {
@@ -1772,7 +1780,9 @@ function renderFriday() {
               : `<div class="home-row"><div class="home-row-main"><span class="home-row-name">${escHtml(x.date)}</span>`
                 + `<span class="home-row-meta">대상 없음</span></div></div>`).join('')
           + `</div><div class="home-sec-sub" style="margin-top:6px;">월 시가 % 는 금요일 종가(15:30 KRX 정규장) 대비 다음 거래일 시가(네이버 일봉). `
-          + `월요일이 휴장이면 그다음 거래일 시가를 날짜와 함께 보여 줍니다.</div></section>`;
+          + `월요일이 휴장이면 그다음 거래일 시가를 날짜와 함께 보여 줍니다.</div>`
+          + nextOpenErrorNote(weeks.slice(1))
+          + `</section>`;
   }
 
   // ④ 규칙
