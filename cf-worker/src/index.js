@@ -11,6 +11,10 @@ export default {
     if (url.pathname === '/api/pick-perf') {
       return handlePickPerf(url, ctx);
     }
+    // 🆕 2026-12-12 점검 — 지금 Worker 가 받는 GAS 응답에 어떤 칸이 있는지 보여 준다(비밀값은 앞뒤 몇 글자만).
+    if (url.pathname === '/api/diag') {
+      return handleDiag(env);
+    }
     // /api 로 오는 요청만 GAS로 전달 (데이터), 그 외에는 화면(정적 파일) 서빙
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return handleApi(url, env, ctx);
@@ -125,6 +129,67 @@ function isGoodBody(body) {
   } catch {
     return false;
   }
+}
+
+// 🆕 2026-12-12 [점검] 화면이 받는 /api 에 reportHistory 가 없는데 PC 에서 부른 GAS 배포 응답에는 있었다.
+//    Worker 안에서 무엇을 받는지 직접 보려고 만든다. 기본 /api 와 같은 GAS 주소 · 같은 캐시 열쇠를 쓴다.
+//    ① 지금 캐시에 든 사본의 나이 · 칸 목록 ② GAS 를 지금 새로 불러 받은 칸 목록 · 걸린 시간을 돌려준다.
+//    새로 받은 응답이 정상이면 캐시도 그것으로 바꾼다(화면이 다음 요청부터 새 자료를 받는다).
+//    GAS 주소는 배포 ID 의 앞 8 · 뒤 6 글자만 보인다.
+export function maskGasUrl(gasUrl) {
+  const m = /\/s\/([^/]+)\//.exec(gasUrl || '');
+  if (!m) return gasUrl ? '(형식이 다른 주소)' : '(없음)';
+  const id = m[1];
+  return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-6)}` : '(짧은 ID)';
+}
+
+export function describeBody(text) {
+  try {
+    const v = JSON.parse(text);
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return { json: true, keys: [], note: '객체가 아님' };
+    const keys = Object.keys(v);
+    const rh = v.reportHistory;
+    return {
+      json: true, keys,
+      hasReportHistory: Array.isArray(rh),
+      reportHistoryCount: Array.isArray(rh) ? rh.length : null,
+      error: 'error' in v ? String(v.error).slice(0, 200) : undefined,
+    };
+  } catch {
+    return { json: false, head: String(text).slice(0, 200) };
+  }
+}
+
+async function handleDiag(env) {
+  const gasUrl = env.GAS_URL;
+  const out = { gas: maskGasUrl(gasUrl), at: new Date().toISOString() };
+  if (!gasUrl) return diagJson(out);
+  const key = cacheKeyFor(gasUrl);
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) {
+    out.cached = {
+      ageSec: Math.round((Date.now() - Number(hit.headers.get('X-Fetched-At') || 0)) / 1000),
+      ...describeBody(await hit.text()),
+    };
+  } else {
+    out.cached = null;
+  }
+  const t0 = Date.now();
+  try {
+    const resp = await refresh(gasUrl, key, cache, FIRST_FETCH_TIMEOUT_MS);
+    const text = await resp.text();
+    out.live = { status: resp.status, ms: Date.now() - t0, bytes: text.length, savedToCache: resp.ok && isGoodBody(text), ...describeBody(text) };
+  } catch (e) {
+    out.live = { ms: Date.now() - t0, failed: String(e), timedOut: e.name === 'AbortError' };
+  }
+  return diagJson(out);
+}
+
+function diagJson(obj) {
+  return new Response(JSON.stringify(obj, null, 2), {
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+  });
 }
 
 // 브라우저에는 저장하지 말라고 하고(화면이 따로 캐시를 깬다) 자료 나이를 붙여 준다.
