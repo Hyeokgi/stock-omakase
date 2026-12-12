@@ -93,5 +93,58 @@ assert.equal(seenTargets.length, 2, '날짜가 다르면 다른 자료');
 // 11) GAS 가 느려도 25초까지는 기다린다(12초에서 끊던 것) — 시간제한 상수만 확인
 const src = await (await import('node:fs/promises')).readFile(new URL('../src/index.js', import.meta.url), 'utf8');
 assert.match(src, /const TIMEOUT_MS = 25000;/);
+
+// 12) 2026-12-12 금요일 후보의 다음 거래일 시가(/api/next-open) — 네이버 일봉을 가짜로
+const { parseNextOpenQuery, parseFchartBars, nextOpenFromBars } = mod;
+assert.deepEqual(parseNextOpenQuery('005930:2026-12-04,bad,0001A0:2026-11-27,005930:2026-12-04,12345:2026-12-04'),
+  [{ code: '005930', date: '2026-12-04' }, { code: '0001A0', date: '2026-11-27' }], '형식이 틀리거나 겹치는 것은 버린다');
+const bars = parseFchartBars('<chartdata><item data="20261127|9000|9500|8900|9400|100" />'
+  + '<item data="20261204|10000|12500|9800|12260|500" /><item data="20261207|12800|13000|11900|12000|300" />'
+  + '<item data="20261211|11000|11500|10500|11200|200" /></chartdata>');
+assert.equal(bars.length, 4);
+assert.deepEqual(nextOpenFromBars(bars, '2026-12-04'),
+  { status: 'ok', friClose: 12260, nextDate: '2026-12-07', nextOpen: 12800, pct: 4.4 }, '금 종가 12,260 → 월 시가 12,800 = +4.4%');
+assert.equal(nextOpenFromBars(bars, '2026-12-11').status, 'wait', '다음 거래일 봉이 아직 없으면 대기');
+assert.equal(nextOpenFromBars(bars, '2026-11-20').status, 'nofri', '금요일 봉이 없으면 nofri');
+// 월요일 휴장 — 다음 봉(화요일) 시가를 쓴다
+const holiday = parseFchartBars('<item data="20261224|100|110|90|100|1" /><item data="20261229|95|99|90|97|1" />');
+assert.equal(nextOpenFromBars(holiday, '2026-12-24').nextDate, '2026-12-29');
+
+Date.now = realNow;
+store.clear();
+let fchartCalls = [];
+globalThis.fetch = async (t) => {
+  const u = String(t); fchartCalls.push(u);
+  if (u.includes('symbol=999999')) return new Response('down', { status: 503 });
+  if (u.includes('symbol=005930')) return new Response('<item data="20261204|10000|12500|9800|12260|500" /><item data="20261207|12800|13000|11900|12000|300" /><item data="20261211|11000|11500|10500|11200|200" />');
+  return new Response('<item data="20261204|500|520|490|500|1" />');
+};
+const getNO = async q => W.fetch(new Request('https://app.example/api/next-open?q=' + encodeURIComponent(q)), env, ctx);
+r = await getNO('005930:2026-12-04,005930:2026-12-11,000660:2026-12-04,999999:2026-12-04');
+let j = await r.json();
+assert.equal(fchartCalls.length, 3, '종목마다 한 번만 읽는다(GAS 는 부르지 않는다)');
+assert.ok(fchartCalls.every(u => u.startsWith('https://fchart.stock.naver.com/sise.nhn?symbol=')));
+assert.deepEqual(j.items.map(x => x.status), ['ok', 'wait', 'wait', 'error']);
+assert.equal(j.items[0].pct, 4.4);
+assert.equal(r.headers.get('Cache-Control'), 'no-store');
+await Promise.all(pending.splice(0));
+// 대기가 섞인 응답은 5분 캐시 — 1분 뒤엔 캐시, 6분 뒤엔 다시 읽는다
+Date.now = () => realNow() + 60_000;
+await getNO('005930:2026-12-04,005930:2026-12-11,000660:2026-12-04,999999:2026-12-04');
+assert.equal(fchartCalls.length, 3, '5분 안에는 다시 읽지 않는다');
+Date.now = () => realNow() + 6 * 60_000;
+await getNO('999999:2026-12-04,000660:2026-12-04,005930:2026-12-11,005930:2026-12-04');
+assert.equal(fchartCalls.length, 6, '5분이 지나면 다시 읽는다(순서가 달라도 같은 열쇠)');
+await Promise.all(pending.splice(0));
+// 모두 끝난 묶음은 12시간 캐시
+fchartCalls = [];
+await getNO('005930:2026-12-04'); await Promise.all(pending.splice(0));
+Date.now = () => realNow() + 6 * 3600_000;
+await getNO('005930:2026-12-04');
+assert.equal(fchartCalls.length, 1, '값이 다 나온 묶음은 오래 캐시');
+// 빈 요청
+j = await (await getNO('')).json();
+assert.deepEqual(j, { items: [] });
+
 Date.now = realNow;
 console.log('worker ok');

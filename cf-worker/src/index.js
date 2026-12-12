@@ -3,6 +3,10 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // 🆕 2026-12-12 금요일 후보의 다음 거래일 시가 — GAS 를 거치지 않고 네이버 일봉에서 직접 계산한다.
+    if (url.pathname === '/api/next-open') {
+      return handleNextOpen(url, ctx);
+    }
     // /api 로 오는 요청만 GAS로 전달 (데이터), 그 외에는 화면(정적 파일) 서빙
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return handleApi(url, env, ctx);
@@ -113,4 +117,108 @@ function forClient(resp, ageSec) {
   r.headers.set('X-Data-Age', String(Math.max(0, Math.round(ageSec))));
   r.headers.set('Access-Control-Expose-Headers', 'X-Data-Age');
   return r;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🆕 2026-12-12 금요일 관측 — 지난 금요일 후보의 '금요일 KRX 종가 → 다음 거래일 KRX 시가' 변화.
+//    사용자 2026-12-12 "이 종목들의 그 다음주 월요일 시가와 차이를 보여주면 좋겟어" → 판정일 전 비열람 약속을 풀고
+//    "지금 바로 보여 줘". 시트(🌙금요일관측)에는 월요일 값이 없어서, Worker 가 네이버 일봉(fchart, 수정주가)을 읽는다.
+//    같은 계열의 금요일 종가와 다음 봉 시가로 % 를 내므로 수정주가 조정이 있어도 비율은 맞다.
+//    요청: /api/next-open?q=005930:2026-12-04,000660:2026-11-27   (코드:금요일, 최대 40개)
+//    응답: { items: [{ code, date, status: 'ok'|'wait'|'nofri'|'error', friClose, nextDate, nextOpen, pct }] }
+//      ok    — 다음 거래일 시가가 있다(월요일이 휴장이면 그다음 거래일)
+//      wait  — 다음 거래일 봉이 아직 없다(월요일 09:00 전 등)
+//      nofri — 일봉에 그 금요일 봉이 없다(거래정지 등)
+//      error — 일봉을 못 읽었다
+const NEXT_OPEN_MAX = 40;
+const NEXT_OPEN_DONE_SEC = 12 * 3600;  // 모두 ok 면 값이 더 바뀌지 않는다
+const NEXT_OPEN_WAIT_SEC = 5 * 60;     // 대기 · 오류가 섞이면 5분 뒤 다시 읽는다
+const FCHART_TIMEOUT_MS = 8000;
+
+export function parseNextOpenQuery(q) {
+  const out = [], seen = new Set();
+  for (const part of String(q || '').split(',')) {
+    const m = /^([0-9A-Z]{6}):(\d{4}-\d{2}-\d{2})$/.exec(part.trim());
+    if (!m || seen.has(part.trim())) continue;
+    seen.add(part.trim());
+    out.push({ code: m[1], date: m[2] });
+    if (out.length >= NEXT_OPEN_MAX) break;
+  }
+  return out;
+}
+
+// fchart XML → [{date:'YYYY-MM-DD', open, close}] (날짜순). 형식: <item data="20261204|시|고|저|종|거래량" />
+export function parseFchartBars(xml) {
+  const bars = [];
+  for (const m of String(xml || '').matchAll(/data="([^"]*)"/g)) {
+    const p = m[1].split('|');
+    if (p.length < 5 || !/^\d{8}$/.test(p[0])) continue;
+    const open = Number(p[1]), close = Number(p[4]);
+    bars.push({ date: `${p[0].slice(0, 4)}-${p[0].slice(4, 6)}-${p[0].slice(6, 8)}`, open, close });
+  }
+  return bars.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+export function nextOpenFromBars(bars, date) {
+  const i = bars.findIndex(b => b.date === date);
+  if (i < 0 || !(bars[i].close > 0)) return { status: 'nofri' };
+  const fri = bars[i], nx = bars[i + 1];
+  if (!nx || !(nx.open > 0)) return { status: 'wait', friClose: fri.close };
+  return { status: 'ok', friClose: fri.close, nextDate: nx.date, nextOpen: nx.open,
+           pct: Math.round((nx.open / fri.close - 1) * 10000) / 100 };
+}
+
+async function fetchDailyBars(code, count) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FCHART_TIMEOUT_MS);
+  try {
+    const resp = await fetch(`https://fchart.stock.naver.com/sise.nhn?symbol=${code}&timeframe=day&count=${count}&requestType=0`,
+      { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const bars = parseFchartBars(await resp.text());
+    if (!bars.length) throw new Error('봉 0개');
+    return bars;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function handleNextOpen(url, ctx) {
+  const items = parseNextOpenQuery(url.searchParams.get('q'));
+  const json = (obj, maxAge) => new Response(JSON.stringify(obj), {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${maxAge}`, 'X-Fetched-At': String(Date.now()) }
+  });
+  if (!items.length) return new Response(JSON.stringify({ items: [] }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+  const keyUrl = `https://next-open.cache/v1?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`;
+  const key = new Request(keyUrl, { method: 'GET' });
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  if (hit) {
+    const maxAge = Number(/max-age=(\d+)/.exec(hit.headers.get('Cache-Control') || '')?.[1] || 0);
+    const age = (Date.now() - Number(hit.headers.get('X-Fetched-At') || 0)) / 1000;
+    if (age <= maxAge) return forClient(hit, age);
+  }
+
+  // 종목별로 한 번만 읽는다. 가장 오래된 금요일까지 덮을 만큼(달력일 × 0.75 + 여유) 받는다.
+  const today = Date.now();
+  const byCode = new Map();
+  for (const it of items) {
+    const days = Math.max(0, (today - Date.parse(it.date + 'T00:00:00+09:00')) / 86400000);
+    byCode.set(it.code, Math.max(byCode.get(it.code) || 0, Math.min(500, Math.ceil(days * 0.75) + 10)));
+  }
+  const barsByCode = new Map();
+  await Promise.all([...byCode].map(async ([code, count]) => {
+    try { barsByCode.set(code, await fetchDailyBars(code, count)); }
+    catch (e) { barsByCode.set(code, null); }
+  }));
+
+  const out = items.map(it => {
+    const bars = barsByCode.get(it.code);
+    return { code: it.code, date: it.date, ...(bars ? nextOpenFromBars(bars, it.date) : { status: 'error' }) };
+  });
+  const allDone = out.every(x => x.status === 'ok' || x.status === 'nofri');
+  const resp = json({ items: out }, allDone ? NEXT_OPEN_DONE_SEC : NEXT_OPEN_WAIT_SEC);
+  if (!out.every(x => x.status === 'error')) ctx.waitUntil(cache.put(key, resp.clone()).catch(() => {}));
+  return forClient(resp, 0);
 }

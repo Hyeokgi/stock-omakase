@@ -518,6 +518,8 @@
   /* 🌙 2026-10-30 금요일 관측 탭(C단계) — 홈 카드 모양을 그대로 쓴다. */
   .fri-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 800;
     color: var(--down); border: 1px solid currentColor; }
+  .fri-up { color: var(--up); font-weight: 800; }
+  .fri-down { color: var(--down); font-weight: 800; }
   .fri-count { display: flex; gap: 8px; }
   .fri-count > div { flex: 1; text-align: center; border: 1px solid var(--border); border-radius: 10px; padding: 8px 4px; background: var(--surface); }
   .fri-count b { display: block; font-size: 18px; color: var(--text); }
@@ -1666,14 +1668,60 @@ function renderHome() {
 }
 
 // 🌙 2026-10-30 금요일 관측(C단계). 자료는 금요일 알림이 시트 '🌙금요일관측' 탭에 남긴 것(GAS friday 키).
-//    관측 두 개(1~2위 반씩 · 밤 하락 20:00)는 판정일 전 결과를 보지 않기로 사전 등록했다 — 월요일 결과는 자료에도 없다.
+//    관측 두 개(1~2위 반씩 · 밤 하락 20:00)는 판정일 전 결과를 보지 않기로 사전 등록했었다.
+// 🆕 2026-12-12 사용자 결정("지금 바로 보여 줘")으로 그 비열람을 풀고, 각 후보의 다음 거래일 KRX 시가가
+//    금요일 KRX 종가보다 얼마나 오르내렸는지 보여 준다. 시트에는 월요일 값이 없어 Worker /api/next-open 이
+//    네이버 일봉에서 계산한다(화면은 '코드:금요일' 단위로 기억해 두고 바뀐 것만 다시 그린다).
 function fmtPct(v) { return v == null ? '–' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`; }
+const nextOpenCache = {};             // 'code:date' → { status, pct, nextDate, at }
+let nextOpenInFlight = false;
+const NEXT_OPEN_RETRY_MS = 5 * 60 * 1000;
+function friCode(code) { return String(code || '').trim().padStart(6, '0'); }
+function nextOpenNeeded(keys) {
+  return keys.filter(k => { const v = nextOpenCache[k];
+    return !v || ((v.status === 'wait' || v.status === 'error') && Date.now() - v.at > NEXT_OPEN_RETRY_MS); });
+}
+async function loadNextOpens(keys) {
+  const need = nextOpenNeeded(keys);
+  if (!need.length || nextOpenInFlight) return;
+  nextOpenInFlight = true;
+  let changed = false;
+  try {
+    const res = await fetch(withCacheBust(`/api/next-open?q=${encodeURIComponent(need.join(','))}`), { cache: 'no-store' });
+    const data = await res.json();
+    const got = new Map((data.items || []).map(x => [`${x.code}:${x.date}`, x]));
+    need.forEach(k => {
+      const x = got.get(k) || { status: 'error' };
+      const prev = nextOpenCache[k];
+      if (!prev || prev.status !== x.status || prev.pct !== x.pct) changed = true;
+      nextOpenCache[k] = { status: x.status, pct: x.pct, nextDate: x.nextDate, at: Date.now() };
+    });
+  } catch (err) {
+    need.forEach(k => { if (!nextOpenCache[k]) changed = true; nextOpenCache[k] = { status: 'error', at: Date.now() }; });
+  } finally {
+    nextOpenInFlight = false;
+  }
+  if (changed && currentTab === 'friday') renderFriday();
+}
+// 금요일(YYYY-MM-DD) 다음 거래일 시가 표시 — 월요일이 아니면(휴장) 그 날짜와 요일을 붙인다.
+function nextOpenMeta(code, date) {
+  const v = nextOpenCache[`${friCode(code)}:${date}`];
+  if (!v) return '월 시가 …';
+  if (v.status === 'wait') return '월 시가 대기';
+  if (v.status !== 'ok' || v.pct == null) return '월 시가 –';
+  const d = new Date(v.nextDate + 'T00:00:00Z'), fri = new Date(date + 'T00:00:00Z');
+  const label = (d - fri) === 3 * 86400000 ? '월 시가'
+              : `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]}) 시가`;
+  const cls = v.pct > 0 ? 'fri-up' : v.pct < 0 ? 'fri-down' : '';
+  return `${label} <span class="${cls}">${escHtml(fmtPct(v.pct))}</span>`;
+}
 function renderFriday() {
   const body = document.getElementById('fridayBody');
   const fb = liveData && liveData.friday ? liveData.friday : null;
   const weeks = fb ? fb.weeks || [] : [], c = fb ? fb.counts || {} : {};
-  let html = `<section class="home-sec"><div class="home-card"><div class="home-reason">관측 중입니다. 결과(월요일 시가 수익)는 `
-           + `<b>2027-04-26 중간 · 2027-10-25 최종 판정일</b> 전에는 보지 않기로 미리 정했습니다. 이 화면은 매주 후보와 금요일 밤 하락률만 보여 줍니다.</div></div></section>`;
+  let html = `<section class="home-sec"><div class="home-card"><div class="home-reason">관측 중입니다(판정일 <b>2027-04-26 중간 · 2027-10-25 최종</b>). `
+           + `처음에는 판정일 전에 월요일 시가 결과를 보지 않기로 정했지만, 2026-12-12 부터 매주 보여 주기로 바꿨습니다. `
+           + `결과를 보면서 규칙이나 −3% 문턱을 바꾸면 판정의 의미가 약해집니다.</div></div></section>`;
 
   // ① 이번 주(가장 최근 금요일)
   // 🆕 2026-12-05 같은 날짜 행이 15:05 잠정(종베 후보 알림) → 19:40 알림 직후 → 20:02(20:00 값) 순서로 덮어써진다.
@@ -1696,11 +1744,12 @@ function renderFriday() {
             + (prov ? '15:05 기준 — 19:40 에 갱신'
                : `19:40 NXT ${fmtPct(p.nx1940)} · `
                  + (before20 ? '20:00 값은 20:02 갱신' : `20:00 NXT ${fmtPct(p.nx2000)} (KRX 애프터 ${fmtPct(p.kr2000)})`)))
+        + (prov ? '' : ' · ' + nextOpenMeta(p.code, w.date))
         + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : '')
     )).join('') + `</div>`
       + `<div class="home-sec-sub" style="margin-top:6px;">${prov
         ? '15:05 잠정 후보입니다. 종가 · 순위는 15:30 까지 바뀌어 19:40 에 확정 후보로 다시 올라옵니다.'
-        : '% 는 그날 KRX 종가 대비. NXT 거래가 없으면 –.'}</div>`;
+        : '% 는 그날 KRX 종가 대비. NXT 거래가 없으면 –. 월 시가는 월요일 09:00 KRX 시가가 나오면 채워집니다.'}</div>`;
   }
   html += `</section>`;
 
@@ -1717,10 +1766,12 @@ function renderFriday() {
           + `<span class="home-sec-sub">최근 ${weeks.length - 1}주</span></div><div class="home-card">`
           + weeks.slice(1).map(x => (x.picks || []).length
               ? x.picks.map(p => homeRow(`${x.date} · ${p.rank}위 ${p.name || p.code}`, p.code,
-                  escHtml(`금 ${fmtPct(p.ret)} · 20:00 NXT ${fmtPct(p.nx2000)}`) + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : ''))).join('')
+                  escHtml(`금 ${fmtPct(p.ret)} · 20:00 NXT ${fmtPct(p.nx2000)} · `) + nextOpenMeta(p.code, x.date)
+                  + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : ''))).join('')
               : `<div class="home-row"><div class="home-row-main"><span class="home-row-name">${escHtml(x.date)}</span>`
                 + `<span class="home-row-meta">대상 없음</span></div></div>`).join('')
-          + `</div></section>`;
+          + `</div><div class="home-sec-sub" style="margin-top:6px;">월 시가 % 는 금요일 KRX 종가 대비 다음 거래일 KRX 시가(네이버 일봉). `
+          + `월요일이 휴장이면 그다음 거래일 시가를 날짜와 함께 보여 줍니다.</div></section>`;
   }
 
   // ④ 규칙
@@ -1753,6 +1804,12 @@ function renderFriday() {
     enableRowKeyboard(el);
     el.addEventListener('click', () => openNaver(code));
   });
+
+  // 월 시가 — 이번 주(15:05 잠정이 아니면)와 지난 금요일 후보를 한 번에 묻는다.
+  const keys = [];
+  weeks.forEach((x, i) => { if (i === 0 && prov) return;
+    (x.picks || []).forEach(p => { if (p.code && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))) keys.push(`${friCode(p.code)}:${x.date}`); }); });
+  if (keys.length) loadNextOpens([...new Set(keys)]);
 }
 
 let openWatchlistCard = null;
