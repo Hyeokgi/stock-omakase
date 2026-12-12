@@ -56,6 +56,12 @@ const FIRST_FETCH_TIMEOUT_MS = 55000;
 //    GAS 로 넘기는 주소와 캐시 열쇠에서 뺀다(GAS 는 이 값을 쓰지 않는다).
 const CACHE_BUST_PARAMS = ['_ts'];
 
+// 🔧 2026-12-12 GAS 를 부를 때마다 주소에 고유값을 붙인다. 글자가 똑같은 주소(기본 /api)만 예전 응답(reportHistory
+//    추가 전)이 계속 돌아왔고, 뒤에 값을 붙인 주소는 새 응답이었다(PC Chrome 실측). 캐시 열쇠에는 넣지 않는다.
+function bustUrl(target) {
+  return `${target}${target.includes('?') ? '&' : '?'}_cb=${Date.now()}`;
+}
+
 function cacheKeyFor(target) {
   return new Request(target, { method: 'GET' });
 }
@@ -99,7 +105,7 @@ async function refresh(target, key, cache, timeoutMs = TIMEOUT_MS) {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let resp, body;
   try {
-    resp = await fetch(target, { signal: controller.signal, cf: { cacheTtl: 0, cacheEverything: false } });
+    resp = await fetch(bustUrl(target), { signal: controller.signal, cf: { cacheTtl: 0, cacheEverything: false } });
     body = await resp.text();
   } finally {
     clearTimeout(timeoutId);
