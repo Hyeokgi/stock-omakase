@@ -318,30 +318,52 @@ async function handleNextOpen(url, ctx) {
 //    사용자 2026-12-12 "리포트탭에도 최근 단기, 장기 종목의 성과를 확인할 수 있게 띄워줘".
 //    종목 목록(발행일 · 채널 · 종목)은 GAS reportHistory 키(시트 '백테스트_로그' 의 리포트TOP2 행)가 준다.
 //    수익률은 백테스트_로그와 같은 진입 규약 — 발행일 다음 거래일 시가 — 을 기준으로, 최근 일봉 종가(장중엔 현재가)까지.
-//    요청: /api/pick-perf?q=005930:2026-12-08,000660:2026-12-01   (코드:발행일, 최대 40개)
-//    응답: { items: [{ code, date, status: 'ok'|'wait'|'nodate'|'error', entryDate, entryOpen, lastDate, last, days, pct }] }
-//      ok     — 다음 거래일 시가가 있다. days 는 진입일부터 최근 봉까지 거래일 수(진입일 당일 = 1)
+//    요청: /api/pick-perf?q=005930:2026-12-08:5,000660:2026-12-01:60   (코드:발행일[:보유 거래일], 최대 40개)
+//    응답: { items: [{ code, date, h, status: 'ok'|'wait'|'nodate'|'error', entryDate, entryOpen, lastDate, last, days, pct, done }] }
+//      ok     — 다음 거래일 시가가 있다. days 는 진입일부터 끝 봉까지 거래일 수(진입일 당일 = 1)
+//               🔧 2026-12-12 보유 거래일 h 를 주면 백테스트_로그의 종목T+h 와 같은 끝값에서 끊는다
+//               (발행일 T 기준 T+h 종가 = 진입일 포함 h번째 봉). 아직 h 봉이 안 됐으면 최근 봉까지 · done:false.
+//               사용자 2026-12-12 "단기리포트인데 10일이 넘은걸 보는건 중기이상으로 봐야하지 않을까?" → 단기 5 · 장기 60.
 //      wait   — 발행일 다음 거래일 봉이 아직 없다(발행 당일 · 다음 날 09:00 전)
 //      nodate — 받은 일봉이 발행일까지 거슬러 가지 않는다
 //      error  — 일봉을 못 읽었다
 const PICK_PERF_MAX = 40;
 const PICK_PERF_CACHE_SEC = 5 * 60;    // 최근가가 계속 바뀌므로 5분
 
-export function pickPerfFromBars(bars, date) {
+export function pickPerfFromBars(bars, date, h = 0) {
   if (!bars.length || bars[0].date > date) return { status: 'nodate' };
   const i = bars.findIndex(b => b.date > date && b.open > 0);
   if (i < 0) return { status: 'wait' };
-  const entry = bars[i], last = bars[bars.length - 1];
+  const done = h > 0 && bars.length - i >= h;
+  const entry = bars[i], last = done ? bars[i + h - 1] : bars[bars.length - 1];
   if (!(last.close > 0)) return { status: 'error' };
   return { status: 'ok', entryDate: entry.date, entryOpen: entry.open, lastDate: last.date, last: last.close,
-           days: bars.length - i, pct: Math.round((last.close / entry.open - 1) * 10000) / 100 };
+           days: done ? h : bars.length - i, pct: Math.round((last.close / entry.open - 1) * 10000) / 100,
+           ...(h > 0 ? { done } : {}) };
+}
+
+// '코드:발행일[:보유 거래일]' 목록. 보유 거래일은 1~250, 없으면 0(최근 봉까지).
+export function parsePickPerfQuery(q) {
+  const out = [], seen = new Set();
+  for (const part of String(q || '').split(',')) {
+    const m = /^([0-9A-Z]{6}):(\d{4}-\d{2}-\d{2})(?::(\d{1,3}))?$/.exec(part.trim());
+    if (!m) continue;
+    const h = m[3] ? Number(m[3]) : 0;
+    if (h > 250) continue;
+    const k = `${m[1]}:${m[2]}:${h}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ code: m[1], date: m[2], h });
+    if (out.length >= PICK_PERF_MAX) break;
+  }
+  return out;
 }
 
 async function handlePickPerf(url, ctx) {
-  const items = parseNextOpenQuery(url.searchParams.get('q')).slice(0, PICK_PERF_MAX);
+  const items = parsePickPerfQuery(url.searchParams.get('q'));
   if (!items.length) return new Response(JSON.stringify({ items: [] }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
-  const key = new Request(`https://pick-perf.cache/v1?q=${items.map(x => `${x.code}:${x.date}`).sort().join(',')}`, { method: 'GET' });
+  const key = new Request(`https://pick-perf.cache/v2?q=${items.map(x => `${x.code}:${x.date}:${x.h}`).sort().join(',')}`, { method: 'GET' });
   const cache = caches.default;
   const hit = await cache.match(key);
   if (hit) {
@@ -363,7 +385,7 @@ async function handlePickPerf(url, ctx) {
 
   const out = items.map(it => {
     const bars = barsByCode.get(it.code);
-    return { code: it.code, date: it.date, ...(bars ? pickPerfFromBars(bars, it.date) : { status: 'error' }) };
+    return { code: it.code, date: it.date, ...(it.h ? { h: it.h } : {}), ...(bars ? pickPerfFromBars(bars, it.date, it.h) : { status: 'error' }) };
   });
   const resp = new Response(JSON.stringify({ items: out }), {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${PICK_PERF_CACHE_SEC}`, 'X-Fetched-At': String(Date.now()) }

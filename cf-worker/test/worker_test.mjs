@@ -180,6 +180,17 @@ assert.deepEqual(j, { items: [] });
   const down = parseFchartBars('<item data="20261208|100|100|100|100|1" /><item data="20261209|200|200|150|150|1" />');
   assert.equal(pickPerfFromBars(down, '2026-12-08').pct, -25, '하락도 음수로');
 
+  // 🔧 2026-12-12 보유 거래일에서 끊기 — 백테스트_로그 종목T+h 와 같은 끝값(진입일 포함 h번째 봉의 종가)
+  assert.deepEqual(pickPerfFromBars(pb, '2026-12-04', 2),
+    { status: 'ok', entryDate: '2026-12-07', entryOpen: 120, lastDate: '2026-12-08', last: 138, days: 2, pct: 15, done: true },
+    'T=12/4 → T+1 시가 120, T+2 종가 138(12/8) = +15%, 그 뒤 12/11 값은 쓰지 않는다');
+  assert.deepEqual(pickPerfFromBars(pb, '2026-12-04', 3).done, true, '딱 h 봉이면 확정');
+  const prog = pickPerfFromBars(pb, '2026-12-04', 5);
+  assert.equal(prog.done, false); assert.equal(prog.days, 3); assert.equal(prog.lastDate, '2026-12-11', '덜 찼으면 최근 봉까지');
+  assert.equal('done' in pickPerfFromBars(pb, '2026-12-04'), false, 'h 가 없으면 예전과 같다');
+  assert.deepEqual(mod.parsePickPerfQuery('005930:2026-12-04:5,005930:2026-12-04:60,005930:2026-12-04,000660:2026-12-01:999,bad'),
+    [{ code: '005930', date: '2026-12-04', h: 5 }, { code: '005930', date: '2026-12-04', h: 60 }, { code: '005930', date: '2026-12-04', h: 0 }]);
+
   Date.now = realNow;
   store.clear();
   let calls2 = [];
@@ -202,6 +213,10 @@ assert.deepEqual(j, { items: [] });
   Date.now = () => realNow() + 6 * 60_000;
   await getPP('005930:2026-12-04,005930:2026-12-11,999999:2026-12-04');
   assert.equal(calls2.length, 4, '5분이 지나면 최근가를 다시 읽는다');
+  await Promise.all(pending.splice(0));
+  jj = await (await getPP('005930:2026-12-04:2,005930:2026-12-04:5')).json();
+  assert.deepEqual(jj.items.map(x => [x.h, x.done, x.lastDate, x.pct]), [[2, true, '2026-12-11', 25], [5, false, '2026-12-11', 25]],
+    '같은 종목 · 날짜라도 보유 거래일이 다르면 따로 계산');
   await Promise.all(pending.splice(0));
   assert.deepEqual(await (await getPP('')).json(), { items: [] });
 }
