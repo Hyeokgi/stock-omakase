@@ -1397,13 +1397,57 @@ let selectedCalDateStr = null;  // 선택된 날짜 "YYYY-MM-DD"
 function toDashDate(dotDate) { return dotDate.replace(/\./g, '-').replace(/-$/, ''); }
 function pad2(n) { return String(n).padStart(2, '0'); }
 
+// 📅 2026-12-12 캘린더 중복 일정 정리 — 시트 '주요일정' 의 두 작성기(omakase · hyeoks_calendar_ingest)는
+//    '공백만 뺀 완전 일치'로만 중복을 막아, 같은 날 같은 일정이 표현만 바뀌어 여러 줄 쌓인다
+//    (예: 'ECB 통화정책회의(~17일)' · '유럽중앙은행(ECB) 통화정책회의 (~17일)'). 같은 뉴스 제목이 여러 번 들어간 날도 있다.
+//    시트는 건드리지 않고 화면에서 한 번만 보이게 한다. 요약(🧠)이 있는 쪽, 없으면 더 긴(기간 등 정보가 많은) 제목을 남긴다.
+//    아래 표시 사이 코드는 cf-worker/test/calendar_dedupe_test.mjs 가 그대로 꺼내 시험한다.
+// CAL_DEDUPE_BEGIN
+const CAL_COUNTRIES = ['한국', '미국', '중국', '일본', '영국', '유럽', '대만', '홍콩', '독일', '인도', '베트남'];
+function calEventNorm(title) {
+  return String(title || '').toLowerCase()
+    .replace(/[(\[]\s*~?\s*\d{1,2}일\s*[)\]]/g, '')   // '(~15일)' 같은 기간 꼬리
+    .replace(/~\s*\d{1,2}일/g, '')                     // '(ASH, ~15일)' 안의 기간
+    .replace(/개최|발표|연례회의|\(시작\)/g, '')
+    .replace(/[^0-9a-z가-힣]/g, '');
+}
+function calBigrams(s) { const out = new Set(); for (let i = 0; i < s.length - 1; i++) out.add(s.slice(i, i + 2)); return out; }
+function calSameEvent(a, b) {
+  const na = calEventNorm(a), nb = calEventNorm(b);
+  if (!na || !nb) return na === nb && String(a).trim() === String(b).trim();
+  if (na === nb) return true;
+  const [s, l] = na.length <= nb.length ? [na, nb] : [nb, na];
+  if (s.length < 4 || s.length / l.length < 0.4) return false;   // 짧은 이름이 긴 기사 제목 속에 묻히는 것 막기
+  // 나라·숫자가 다르면 다른 일정('미국 11월 PPI' ≠ '한국 11월 PPI', '11월' ≠ '12월')
+  if (CAL_COUNTRIES.some(c => s.includes(c) && !l.includes(c))) return false;
+  if ((s.match(/\d+/g) || []).some(n => !(l.match(/\d+/g) || []).includes(n))) return false;
+  if (l.includes(s)) return true;
+  const bs = calBigrams(s), bl = calBigrams(l);
+  let hit = 0; bs.forEach(g => { if (bl.has(g)) hit++; });
+  return bs.size > 0 && hit / bs.size >= 0.8;
+}
+function dedupeCalEvents(events) {
+  const kept = [];
+  (events || []).forEach(e => {
+    if (!e || !e.title) return;
+    const i = kept.findIndex(k => calSameEvent(k.title, e.title));
+    if (i < 0) { kept.push(e); return; }
+    const k = kept[i];
+    // 요약(🧠)이 있는 쪽 → 더 긴(기간 등 정보가 많은) 제목 순으로 남긴다
+    const better = (!!e.brief !== !!k.brief) ? !!e.brief : String(e.title).length > String(k.title).length;
+    if (better) kept[i] = e;
+  });
+  return kept;
+}
+// CAL_DEDUPE_END
+
 // 과거(복기)+미래(일정) 데이터를 "YYYY-MM-DD" 키 하나로 통합
 function buildCalDataMap() {
   const map = {};
   D('history', DEMO_HISTORY).forEach(h => {
     const key = toDashDate(h.date);
     if (!map[key]) map[key] = {};
-    map[key].themes = h.themes || [];
+    map[key].themes = [...new Set(h.themes || [])];   // 같은 테마가 두 번 오면 한 번만
     map[key].historyDate = h.date; // 기존 point-separated 형식 그대로 보존(상세조회 API 호출용)
   });
   D('schedule', DEMO_SCHEDULE).forEach(g => {
@@ -1415,9 +1459,12 @@ function buildCalDataMap() {
       if (!mm || !dd) return;
       const key = `${year}-${pad2(mm)}-${pad2(dd)}`;
       if (!map[key]) map[key] = {};
-      map[key].events = it.events || (it.titles || []).map(t => ({ title: t, brief: null }));
+      // 같은 날짜가 여러 묶음으로 와도 덮어쓰지 않고 합친 뒤 중복을 걷어낸다
+      const evs = it.events || (it.titles || []).map(t => ({ title: t, brief: null }));
+      map[key].events = (map[key].events || []).concat(evs);
     });
   });
+  Object.values(map).forEach(v => { if (v.events) v.events = dedupeCalEvents(v.events); });
   return map;
 }
 
