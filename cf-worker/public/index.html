@@ -1711,6 +1711,14 @@ async function loadNextOpens(keys) {
   if (changed && currentTab === 'friday') renderFriday();
 }
 // 금요일(YYYY-MM-DD) 20:00 가격(네이버 일봉 종가) 대비 다음 거래일 시가 표시 — 월요일이 아니면(휴장) 그 날짜와 요일을 붙인다.
+// 지난 금요일 줄의 20:00 값 — NXT 거래가 없는 종목(대개 NXT 거래 대상이 아님)은 시트의 20:00 KRX 애프터 값을 보여 준다.
+// 두 값 모두 금요일 15:30 KRX 종가 대비 %(시트 'KRX종가' 열 기준).
+function friNight(p) {
+  const has = v => v != null && v !== '';
+  if (has(p.nx2000)) return `20:00 NXT ${fmtPct(p.nx2000)}`;
+  if (has(p.kr2000)) return `20:00 KRX 애프터 ${fmtPct(p.kr2000)}`;
+  return '20:00 값 없음';
+}
 function nextOpenMeta(code, date) {
   const v = nextOpenCache[`${friCode(code)}:${date}`];
   if (!v) return '월 시가 …';
@@ -1756,7 +1764,7 @@ function renderFriday() {
     )).join('') + `</div>`
       + `<div class="home-sec-sub" style="margin-top:6px;">${prov
         ? '15:05 잠정 후보입니다. 종가 · 순위는 15:30 까지 바뀌어 19:40 에 확정 후보로 다시 올라옵니다.'
-        : '% 는 그날 KRX 종가 대비. NXT 거래가 없으면 –. 월 시가 % 는 금요일 20:00 가격 대비이며 월요일 시가가 나오면 채워집니다.'}</div>`;
+        : '% 는 그날 15:30 KRX 종가 대비. NXT 거래가 없으면 –. 월 시가 % 는 금요일 20:00 가격 대비이며 월요일 시가가 나오면 채워집니다.'}</div>`;
   }
   html += `</section>`;
 
@@ -1773,11 +1781,11 @@ function renderFriday() {
           + `<span class="home-sec-sub">최근 ${weeks.length - 1}주</span></div><div class="home-card">`
           + weeks.slice(1).map(x => (x.picks || []).length
               ? x.picks.map(p => homeRow(`${x.date} · ${p.rank}위 ${p.name || p.code}`, p.code,
-                  escHtml(`금 ${fmtPct(p.ret)} · 20:00 NXT ${fmtPct(p.nx2000)} · `) + nextOpenMeta(p.code, x.date)
+                  escHtml(`금 ${fmtPct(p.ret)} · ${friNight(p)} · `) + nextOpenMeta(p.code, x.date)
                   + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : ''))).join('')
               : `<div class="home-row"><div class="home-row-main"><span class="home-row-name">${escHtml(x.date)}</span>`
                 + `<span class="home-row-meta">대상 없음</span></div></div>`).join('')
-          + `</div><div class="home-sec-sub" style="margin-top:6px;">월 시가 % 는 금요일 20:00 가격(네이버 일봉 종가, NXT 를 포함한 마지막 체결) 대비 다음 거래일 시가입니다. 15:30 KRX 종가 기준이 아닙니다. `
+          + `</div><div class="home-sec-sub" style="margin-top:6px;">금 · 20:00 % 는 15:30 KRX 종가 대비이고, NXT 거래가 없는 종목은 20:00 KRX 애프터 값을 보여 줍니다. 월 시가 % 는 금요일 20:00 가격(네이버 일봉 종가, NXT 를 포함한 마지막 체결) 대비 다음 거래일 시가입니다. 15:30 KRX 종가 기준이 아닙니다. `
           + `월요일이 휴장이면 그다음 거래일 시가를 날짜와 함께 보여 줍니다.</div></section>`;
   }
 
