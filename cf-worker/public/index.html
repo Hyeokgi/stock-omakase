@@ -53,6 +53,9 @@
     margin: 0; padding: 0; background: var(--bg); color: var(--text);
     min-height: 100vh; overscroll-behavior-y: contain;
   }
+  /* 🔧 2026-12-12 휴대폰 브라우저는 주소창·하단 바가 들어가고 나와도 100vh 가 그대로라 실제 보이는 높이보다 크다.
+     지원하는 브라우저에서는 보이는 높이(dvh)를 쓴다. */
+  @supports (height: 100dvh) { html, body { min-height: 100dvh; } }
   .mono { font-family: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", monospace; }
   a { color: inherit; text-decoration: none; }
 
@@ -371,6 +374,9 @@
     background: var(--overlay-96); backdrop-filter: blur(14px);
     border-top: 1px solid var(--border);
     display: flex; padding: 6px 2px calc(6px + var(--safe-bottom));
+    /* 🔧 2026-12-12 삼성 인터넷 등은 화면 맨 아래 가장자리를 누르면 브라우저 하단 바나 제스처가 먼저 받아 탭이 잘 안 눌렸다.
+       아래 여백을 최소 12px 로 두어 버튼을 가장자리에서 띄운다(안전 영역이 더 크면 그만큼). */
+    padding-bottom: max(12px, calc(6px + var(--safe-bottom)));
   }
   .tab-btn {
     flex: 1; display:flex; flex-direction:column; align-items:center; gap:2px;
@@ -450,7 +456,8 @@
   :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .search-box:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
   .search-box input:focus-visible { outline: none; }
-  #backToTopBtn { width: 44px !important; height: 44px !important; bottom: calc(82px + var(--safe-bottom)) !important; }
+  /* 🔧 2026-12-12 아래 메뉴(약 70px)보다 넉넉히 위에 둔다. 목록 맨 끝(마지막 줄 · 각주)에 닿으면 숨긴다(아래 스크립트). */
+  #backToTopBtn { width: 44px !important; height: 44px !important; bottom: calc(86px + var(--safe-bottom)) !important; }
 
   /* 🎨 2026-10-29 좁은 화면에서 헤더·입력창·긴 종목명이 가격을 밀어내지 않게 한다. */
   .brand-row { gap: 8px; flex-wrap: wrap; }
@@ -2074,7 +2081,14 @@ function switchTab(tabName) {
 }
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
-  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  btn.addEventListener('click', () => {
+    // 🆕 2026-12-12 지금 보고 있는 탭을 한 번 더 누르면 맨 위로 간다(맨 위로 버튼이 숨었을 때도 쓸 수 있게).
+    if (btn.dataset.tab === currentTab && !isTransitioning) {
+      window.scrollTo({ top: 0, behavior: reducedMotionMQ.matches ? 'instant' : 'smooth' });
+      return;
+    }
+    switchTab(btn.dataset.tab);
+  });
 });
 
 // 📱 2026-10-31 E단계 — 텔레그램 메시지 끝 링크(…/#friday 등)로 열면 그 탭부터 보여 준다.
@@ -2167,11 +2181,62 @@ function pullIndicatorEl() { return document.getElementById(currentTab === 'home
 /* ── 맨 위로 가기 ── */
 (function enableBackToTop() {
   const btn = document.getElementById('backToTopBtn');
-  window.addEventListener('scroll', () => {
-    btn.style.display = window.scrollY > 500 ? 'block' : 'none';
-  }, {passive:true});
+  // 🔧 2026-12-12 맨 끝까지 내리면 버튼이 마지막 줄의 ↗ 와 각주를 가렸다. 끝에서 160px 안쪽이면 숨긴다
+  //    (그때도 지금 보고 있는 아래 메뉴 탭을 한 번 더 누르면 맨 위로 간다).
+  const update = () => {
+    const nearEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+    btn.style.display = window.scrollY > 500 && !nearEnd ? 'block' : 'none';
+  };
+  window.addEventListener('scroll', update, {passive:true});
+  window.addEventListener('resize', update, {passive:true});
   // 🎨 2026-10-29 ② 움직임 감소에서는 맨 위로 즉시 이동한다.
   btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: reducedMotionMQ.matches ? 'instant' : 'smooth' }));
+})();
+
+/* ── 새 버전 알림 ──
+   🆕 2026-12-12 휴대폰 브라우저는 탭을 오래 열어 두면 새로 배포한 화면을 다시 받지 않고 예전 화면을 계속 보여 준다
+   (서비스 워커는 없다. 12/12 13:19 배포본을 연 탭이 13:29 배포 뒤에도 그대로 남아 옛 문구가 보였다).
+   앱으로 돌아올 때와 10분마다 화면 파일의 ETag 를 확인해, 바뀌었으면 돌아온 순간이면 바로 새로 읽고
+   보고 있는 중이면 '새로고침' 알림을 띄운다. 보던 탭은 주소 끝(#friday 등)에 남겨 새로 읽은 뒤에도 그 탭을 연다. */
+(function watchAppVersion() {
+  if (!/^https?:$/.test(location.protocol)) return;
+  let base = null, checking = false, notified = false;
+  async function pageTag() {
+    const path = location.pathname || '/';
+    let r = await fetch(path, { method: 'HEAD', cache: 'no-store' });
+    if (!r.ok) r = await fetch(path, { cache: 'no-store' });
+    if (!r.ok) return null;
+    return r.headers.get('ETag') || r.headers.get('Last-Modified');
+  }
+  function reloadKeepingTab() {
+    try { history.replaceState(null, '', location.pathname + location.search + '#' + currentTab); } catch {}
+    location.reload();
+  }
+  function showUpdateToast() {
+    if (notified) return;
+    notified = true;
+    const t = document.createElement('div');
+    t.id = 'updateToast';
+    t.setAttribute('role', 'status');
+    t.style.cssText = 'position:fixed; left:50%; bottom:calc(86px + var(--safe-bottom)); transform:translateX(-50%); background:var(--overlay-96); backdrop-filter:blur(10px); border:1px solid var(--gold); border-radius:12px; padding:6px 8px 6px 16px; display:flex; align-items:center; gap:10px; font-size:13px; font-weight:600; color:var(--text); z-index:80; box-shadow:0 6px 20px rgba(0,0,0,0.25); white-space:nowrap;';
+    t.innerHTML = '<span>새 버전이 나왔어요</span><button type="button" style="min-height:40px; padding:0 14px; border:none; border-radius:10px; background:var(--gold); color:#1A1408; font-weight:800; font-size:13px; cursor:pointer;">새로고침</button>';
+    t.querySelector('button').addEventListener('click', reloadKeepingTab);
+    document.body.appendChild(t);
+  }
+  async function check(returning) {
+    if (checking) return;
+    checking = true;
+    try {
+      const tag = await pageTag();
+      if (!tag) return;
+      if (base === null) { base = tag; return; }
+      if (tag !== base) returning ? reloadKeepingTab() : showUpdateToast();
+    } catch {} finally { checking = false; }
+  }
+  check(false);
+  setInterval(() => { if (document.visibilityState === 'visible') check(false); }, 10 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(true); });
+  window.addEventListener('pageshow', e => { if (e.persisted) check(true); });
 })();
 
 /* ── 라이트/다크 모드 ── */
