@@ -1669,10 +1669,9 @@ function renderHome() {
 
 // 🌙 2026-10-30 금요일 관측(C단계). 자료는 금요일 알림이 시트 '🌙금요일관측' 탭에 남긴 것(GAS friday 키).
 //    관측 두 개(1~2위 반씩 · 밤 하락 20:00)는 판정일 전 결과를 보지 않기로 사전 등록했었다.
-// 🆕 2026-12-12 사용자 결정("지금 바로 보여 줘")으로 그 비열람을 풀고, 각 후보의 다음 거래일 KRX 시가가
-//    금요일 KRX 종가보다 얼마나 오르내렸는지 보여 준다. 시트에는 월요일 값이 없어 Worker /api/next-open 이
+// 🆕 2026-12-12 사용자 결정("지금 바로 보여 줘")으로 그 비열람을 풀고, 각 후보의 다음 거래일 시가가
+//    금요일 20:00 가격(일봉 종가)보다 얼마나 오르내렸는지 보여 준다. 시트에는 월요일 값이 없어 Worker /api/next-open 이
 //    네이버 일봉에서 계산한다(화면은 '코드:금요일' 단위로 기억해 두고 바뀐 것만 다시 그린다).
-// 🔧 2026-12-12 오후 기준을 금요일 15:30 KRX 종가로 바꿨다(일봉 종가는 20:00 무렵 NXT 마지막 체결이었다).
 function fmtPct(v) { return v == null ? '–' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`; }
 const nextOpenCache = {};             // 'code:date' → { status, pct, nextDate, at }
 let nextOpenInFlight = false;
@@ -1695,7 +1694,7 @@ async function loadNextOpens(keys) {
       const x = got.get(k) || { status: 'error' };
       const prev = nextOpenCache[k];
       if (!prev || prev.status !== x.status || prev.pct !== x.pct) changed = true;
-      nextOpenCache[k] = { status: x.status, pct: x.pct, nextDate: x.nextDate, krxError: x.krxError, at: Date.now() };
+      nextOpenCache[k] = { status: x.status, pct: x.pct, nextDate: x.nextDate, at: Date.now() };
     });
   } catch (err) {
     need.forEach(k => { if (!nextOpenCache[k]) changed = true; nextOpenCache[k] = { status: 'error', at: Date.now() }; });
@@ -1704,23 +1703,15 @@ async function loadNextOpens(keys) {
   }
   if (changed && currentTab === 'friday') renderFriday();
 }
-// 15:30 종가를 못 읽은 줄이 있으면 그 이유를 한 줄로 보여 준다(화면만 보고도 원인을 알 수 있게).
-function nextOpenErrorNote(ws) {
-  const errs = [];
-  ws.forEach(x => (x.picks || []).forEach(p => { const v = nextOpenCache[`${friCode(p.code)}:${x.date}`];
-    if (v && v.status === 'error') errs.push(v.krxError || '일봉'); }));
-  if (!errs.length) return '';
-  return `<div class="home-sec-sub" style="margin-top:4px;">15:30 종가를 못 읽은 종목 ${errs.length}개 — ${escHtml(String(errs[0]).slice(0, 120))}</div>`;
-}
-// 금요일(YYYY-MM-DD) 다음 거래일 시가 표시 — 월요일이 아니면(휴장) 그 날짜와 요일을 붙인다.
+// 금요일(YYYY-MM-DD) 20:00 가격(네이버 일봉 종가) 대비 다음 거래일 시가 표시 — 월요일이 아니면(휴장) 그 날짜와 요일을 붙인다.
 function nextOpenMeta(code, date) {
   const v = nextOpenCache[`${friCode(code)}:${date}`];
   if (!v) return '월 시가 …';
   if (v.status === 'wait') return '월 시가 대기';
   if (v.status !== 'ok' || v.pct == null) return '월 시가 –';
   const d = new Date(v.nextDate + 'T00:00:00Z'), fri = new Date(date + 'T00:00:00Z');
-  const label = (d - fri) === 3 * 86400000 ? '월 시가'
-              : `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]}) 시가`;
+  const label = (d - fri) === 3 * 86400000 ? '20:00→월 시가'
+              : `20:00→${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]}) 시가`;
   const cls = v.pct > 0 ? 'fri-up' : v.pct < 0 ? 'fri-down' : '';
   return `${label} <span class="${cls}">${escHtml(fmtPct(v.pct))}</span>`;
 }
@@ -1758,7 +1749,7 @@ function renderFriday() {
     )).join('') + `</div>`
       + `<div class="home-sec-sub" style="margin-top:6px;">${prov
         ? '15:05 잠정 후보입니다. 종가 · 순위는 15:30 까지 바뀌어 19:40 에 확정 후보로 다시 올라옵니다.'
-        : '% 는 그날 KRX 종가 대비. NXT 거래가 없으면 –. 월 시가(금요일 15:30 종가 대비)는 월요일 시가가 나오면 채워집니다.'}</div>`;
+        : '% 는 그날 KRX 종가 대비. NXT 거래가 없으면 –. 월 시가 % 는 금요일 20:00 가격 대비이며 월요일 시가가 나오면 채워집니다.'}</div>`;
   }
   html += `</section>`;
 
@@ -1779,10 +1770,8 @@ function renderFriday() {
                   + (p.hit ? '<span class="fri-badge">−3% 이하</span>' : ''))).join('')
               : `<div class="home-row"><div class="home-row-main"><span class="home-row-name">${escHtml(x.date)}</span>`
                 + `<span class="home-row-meta">대상 없음</span></div></div>`).join('')
-          + `</div><div class="home-sec-sub" style="margin-top:6px;">월 시가 % 는 금요일 종가(15:30 KRX 정규장) 대비 다음 거래일 시가(네이버 일봉). `
-          + `월요일이 휴장이면 그다음 거래일 시가를 날짜와 함께 보여 줍니다.</div>`
-          + nextOpenErrorNote(weeks.slice(1))
-          + `</section>`;
+          + `</div><div class="home-sec-sub" style="margin-top:6px;">월 시가 % 는 금요일 20:00 가격(네이버 일봉 종가, NXT 를 포함한 마지막 체결) 대비 다음 거래일 시가입니다. 15:30 KRX 종가 기준이 아닙니다. `
+          + `월요일이 휴장이면 그다음 거래일 시가를 날짜와 함께 보여 줍니다.</div></section>`;
   }
 
   // ④ 규칙
