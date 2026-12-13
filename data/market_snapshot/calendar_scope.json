@@ -1,12 +1,14 @@
 {
-  "version": "krx-scheduled-2026h2-v1",
+  "version": "krx-scheduled-2026h2-2027-v1",
   "start": "2026-08-01",
-  "end": "2026-12-31",
-  "checked_at": "2026-09-13",
+  "end": "2027-12-31",
+  "checked_at": "2026-12-13",
   "status": "scheduled_closures_only_not_actual_session_certification",
   "sources": [
     "https://www.kasi.re.kr/kor/post/newsMaterial/32031",
-    "https://regulation.krx.co.kr/contents/RGL/03/03020401/RGL03020401.jsp"
+    "https://regulation.krx.co.kr/contents/RGL/03/03020401/RGL03020401.jsp",
+    "https://m.korea.kr/briefing/pressReleaseView.do?newsId=156768474",
+    "https://astro.kasi.re.kr/kor/life/post/calendarData?year=2027"
   ],
-  "note": "9/28 is not a substitute holiday. Update for extraordinary closures; never infer holidays from collector failure. Extend coverage from authoritative sources before 2027."
+  "note": "2027 rows follow the 2027 almanac (우주항공청, 2026-06-29) plus the KRX year-end closure rule. KRX's own 2027 closure notice was not found on 2026-12-13; re-check it when published, especially 5/3 (노동절 대체공휴일) and 7/19 (제헌절 대체공휴일). Update for extraordinary closures; never infer holidays from collector failure. Extend coverage from authoritative sources before 2028."
 }

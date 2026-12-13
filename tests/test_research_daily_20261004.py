@@ -510,7 +510,9 @@ class Report(TmpDir):
     def test_non_trading_days_are_skipped(self):
         self.assertFalse(R.trading_day("2026-10-05")[0])    # 개천절 대체공휴일
         self.assertTrue(R.trading_day("2026-10-06")[0])
-        ok, why = R.trading_day("2027-01-04")
+        self.assertTrue(R.trading_day("2027-01-04")[0])     # 2027 첫 거래일
+        self.assertFalse(R.trading_day("2027-01-01")[0])    # 신정
+        ok, why = R.trading_day("2028-01-04")
         self.assertFalse(ok)
         self.assertIn("범위 밖", why)
 
