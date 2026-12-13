@@ -39,10 +39,14 @@ class TrackEEvaluationDate(unittest.TestCase):
         """12/25 휴장은 10번째 거래일 뒤에 온다 — 결과에 영향이 없다는 것까지 건다."""
         self.assertEqual(evaluation_date(BLOCKS["B"][1], self.nt), "2026-12-23")
 
-    def test_block_c_is_fail_closed_until_2027_calendar_verified(self):
-        """2027 달력이 없으면 **평일로 추정하지 않는다.** 조용히 답을 내면 안 된다."""
+    def test_block_c_evaluates_2027_01_26(self):
+        """2027 달력(2026-12-13 반영)으로 같은 규칙(+10 거래일)을 적용한다. 1/13~1/26 사이 휴장 없음."""
+        self.assertEqual(evaluation_date(BLOCKS["C"][1], self.nt), "2027-01-26")
+
+    def test_beyond_calendar_scope_is_fail_closed(self):
+        """달력 범위 밖(2028)은 **평일로 추정하지 않는다.** 조용히 답을 내면 안 된다."""
         with self.assertRaises(ValueError):
-            evaluation_date(BLOCKS["C"][1], self.nt)
+            evaluation_date("2027-12-27", self.nt)
 
     def test_maturity_is_exactly_ten_not_a_knob(self):
         """T+10 이 성숙 기간을 이미 정의한다. 임의의 여유일을 더하면 손잡이가 하나 는다."""

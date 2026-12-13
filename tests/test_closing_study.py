@@ -108,9 +108,12 @@ class HolidayTests(unittest.TestCase):
         self.assertEqual(cb.next_trading_day('2026-10-02', self.cal), '2026-10-06')
         self.assertEqual(cb.next_trading_day('2026-10-08', self.cal), '2026-10-12')
 
+    def test_year_end_exit(self):
+        self.assertEqual(cb.next_trading_day('2026-12-30', self.cal), '2027-01-04')
+
     def test_unknown_year_fails(self):
         with self.assertRaises(ValueError):
-            cb.next_trading_day('2026-12-30', self.cal)
+            cb.next_trading_day('2027-12-30', self.cal)
 
     def test_malformed_calendar_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

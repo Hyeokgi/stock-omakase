@@ -112,7 +112,10 @@ class Statistics(unittest.TestCase):
         # 10/9 한글날 휴장 — 10/6, 7, 8 다음은 10/12
         self.assertEqual([T.trading_day_n("2026-10-06", n, nt)[0] for n in (2, 3, 4)],
                          ["2026-10-07", "2026-10-08", "2026-10-12"])
-        d, why = T.trading_day_n("2026-10-06", T.CAP_TRADING_DAYS, nt)
+        # 2027 달력(2026-12-13 반영) 안에서는 상한일이 나온다
+        self.assertEqual(T.trading_day_n("2026-10-06", T.CAP_TRADING_DAYS, nt), ("2027-03-31", ""))
+        # 달력 범위(2027-12-31)를 넘으면 평일로 추정하지 않는다
+        d, why = T.trading_day_n("2027-10-01", T.CAP_TRADING_DAYS, nt)
         self.assertIsNone(d)
         self.assertIn("범위 밖", why)
 
@@ -284,7 +287,10 @@ class MaturedMissingQuality(unittest.TestCase):
         nt = load_nontrading()
         self.assertEqual(T.expected_trading_days("2026-10-06", "2026-10-13", nt),
                          ["2026-10-06", "2026-10-07", "2026-10-08", "2026-10-12", "2026-10-13"])
-        self.assertEqual(T.expected_trading_days("2026-12-29", "2027-01-05", nt), ["2026-12-29", "2026-12-30"],
+        self.assertEqual(T.expected_trading_days("2026-12-29", "2027-01-05", nt),
+                         ["2026-12-29", "2026-12-30", "2027-01-04", "2027-01-05"],
+                         "12/31 연말 휴장 · 1/1 신정은 건너뛴다")
+        self.assertEqual(T.expected_trading_days("2027-12-29", "2028-01-05", nt), ["2027-12-29", "2027-12-30"],
                          "달력 범위를 넘으면 평일로 추정하지 않고 멈춘다")
 
 

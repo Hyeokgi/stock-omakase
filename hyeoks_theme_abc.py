@@ -1204,7 +1204,7 @@ def self_test():
     chk("이미 Stage 1 이면 예정일 없음",
         stage1_eta(_s, _nt) == (None, 0, "이미 Stage 1"))
     chk("관측이 없으면 기산점이 없다고 말한다", "기산점" in stage1_eta([], _nt)[2])
-    _far, _, _w = stage1_eta(["2026-12-30"], _nt)   # 2027 달력 미검증 구간으로 넘어간다
+    _far, _, _w = stage1_eta(["2027-12-30"], _nt)   # 2028 달력 미검증 구간으로 넘어간다
     chk("달력 범위를 넘으면 None 이고 사유를 말한다 (평일 추정 금지)",
         _far is None and "미검증" in _w, _w[:40])
 
