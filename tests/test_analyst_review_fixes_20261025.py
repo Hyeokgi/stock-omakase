@@ -49,6 +49,7 @@ class TelegramResult(unittest.TestCase):
 def update_portfolio_fn(fetch):
     fn = next(n for n in ast.walk(TREE) if isinstance(n, ast.FunctionDef) and n.name == "update_portfolio")
     import price_levels
+    import sheets_write
 
     class Sheet:
         def __init__(self, rows):
@@ -66,6 +67,9 @@ def update_portfolio_fn(fetch):
         def append_row(self, r):
             self.appended.append(r)
 
+        def append_rows(self, rs, value_input_option=None):
+            self.appended.extend(rs)
+
     class Doc:
         def __init__(self, hold, closed):
             self.s = {"가상계좌_보유": hold, "가상계좌_종료": closed}
@@ -81,7 +85,7 @@ def update_portfolio_fn(fetch):
     headers = ["종목명", "종목코드", "매입단가", "투자금액", "현재가", "수익률(%)", "편입일", "목표가", "손절가", "수동매도"]
     hold = Sheet([headers, ["비밀종목", "'123450", "10000", "1000000", "11000", "10.00%", "2026-10-20", "13000", "9000", "매도"]])
     closed = Sheet([["종목명"]])
-    env = {"doc": Doc(hold, closed), "requests": Req, "price_levels": price_levels, "datetime": datetime,
+    env = {"doc": Doc(hold, closed), "requests": Req, "price_levels": price_levels, "sheets_write": sheets_write, "datetime": datetime,
            "KST": datetime.timezone(datetime.timedelta(hours=9)), "print": lambda *a, **k: None}
     exec(compile(ast.Module(body=[fn], type_ignores=[]), "hyeoks_analyst.py", "exec"), env)
     return env["update_portfolio"], hold, closed

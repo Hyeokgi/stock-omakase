@@ -145,7 +145,10 @@ class PromptAndWiringTests(unittest.TestCase):
         self.assertNotRegex(self.analyst, r'"stop_loss":\s*135000')
         self.assertEqual(self.analyst.count("price_levels.brief_cells(curr_p"), 2)
         # 무효 값은 칸을 건드리지 않는다
-        self.assertGreaterEqual(self.analyst.count("if target_val is not None:"), 4)
+        # 2026-12-14 — 3단계는 칸 단위 쓰기 두 곳(DB_스캐너 · 보조)이 `_stage` 한 곳으로 모였다
+        #    (시트 쓰기 한도). 브리핑 모드 2곳 + `_stage` 1곳.
+        self.assertGreaterEqual(self.analyst.count("if target_val is not None:"), 3)
+        self.assertIn("def _stage(code, text, target_val, stop_val):", self.analyst)
 
     def test_portfolio_does_not_auto_close_on_inconsistent_levels(self):
         self.assertIn("levels_ok = 0 < s_p < buy_p < t_p", self.analyst)

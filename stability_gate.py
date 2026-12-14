@@ -49,6 +49,8 @@ FINGERPRINT_FILES = [
     "hyeoks_run_freeze.py",
     # 🔴 2026-10-04 — 목표가·손절가 검증 규칙. omakase·analyst 가 위임하므로 같이 묶는다.
     "price_levels.py",
+    # 🔴 2026-12-14 — 분석기 시트 쓰기(모아 쓰기 · 429 재시도). analyst 가 위임한다.
+    "sheets_write.py",
     "data/market_snapshot/nontrading.txt", "data/market_snapshot/calendar_scope.json",
     # 생산 코드
     "omakase.py", "hyeoks_analyst.py", "hyeoks_earnings_collector.py",
