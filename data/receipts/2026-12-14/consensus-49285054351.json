@@ -1,0 +1,34 @@
+{
+ "code_sha": "0327342a",
+ "cycle_date": "2026-12-14",
+ "emitted_at": "2026-12-14T22:17:45.407896+09:00",
+ "fingerprint": "ddfb64dfb3e4",
+ "kind": "consensus",
+ "payload": {
+  "attempted": 132,
+  "empty": 0,
+  "expected_state": "reached",
+  "failed": 115,
+  "preflight": [
+   {
+    "code": "005930",
+    "secs": 2.9,
+    "state": "ok",
+    "why": ""
+   },
+   {
+    "code": "000660",
+    "secs": 3.0,
+    "state": "ok",
+    "why": ""
+   }
+  ],
+  "preflight_ok": true,
+  "state": "DEGRADED",
+  "success": 17,
+  "targets": 200,
+  "unprocessed": 68
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "49285054351"
+}
