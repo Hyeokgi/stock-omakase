@@ -12,6 +12,7 @@ import feature_telemetry
 import krx_code
 import krx_amount
 import price_levels
+import sheets_write
 
 # 분류 근거: docs/silent_exception_분류_2026-09-18.md
 TELEMETRY = feature_telemetry.Telemetry()
@@ -1306,68 +1307,42 @@ try:
     mid_summary = extract_summary(report_mid) if best_mid else ""
     long_summary = extract_summary(report_long) if best_long else ""
  
+    # 🔴 2026-12-14 — 시트 쓰기 한도(429)로 12/14 15시·강제 재실행이 연달아 죽었다(sheets_write 참고).
+    #    예전엔 종목마다 DB_스캐너 · 주가데이터_보조 를 통째로 다시 읽고 칸을 하나씩 썼다.
+    #    이제 쓸 값을 종목코드별로 모았다가, 끝에서 시트를 한 번씩 다시 읽어 행을 찾고
+    #    **시트당 batch_update 1회**로 보낸다. 쓰는 칸 · 값 · 건너뛰는 조건은 예전과 같다.
+    db_cells, helper_cells = {}, {}
+
+    def _stage(code, text, target_val, stop_val):
+        if code in db_cells:
+            return                       # 예전 루프도 한 행에 한 번만 썼다(처음 일치)
+        db_cells[code] = {10: text}
+        helper_cells[code] = {10: text}
+        if target_val is not None:
+            db_cells[code].update({15: target_val, 16: stop_val})
+            helper_cells[code].update({24: target_val, 25: stop_val})
+
     for i, r_legacy in enumerate(latest_db_data[1:], start=2):
         if len(r_legacy) > 9:
-            code = str(r_legacy[2]).replace("'", "").strip().zfill(6)
+            code = sheets_write.norm_code(r_legacy[2])
             stock_name = r_legacy[0] if len(r_legacy) > 0 else "알수없음"
-            
-            current_db_snapshot = db_sheet.get_all_values()
-            real_row_idx = -1
-            for idx, r_row in enumerate(current_db_snapshot, start=1):
-                if len(r_row) > 2 and str(r_row[2]).replace("'", "").strip().zfill(6) == code:
-                    real_row_idx = idx; break
-            
-            if real_row_idx == -1: continue
- 
-            if best_short and code == best_short['code']:
-                db_sheet.update_cell(real_row_idx, 10, short_summary)
-                if pick_short:
-                    db_sheet.update_cell(real_row_idx, 15, f"{pick_short['target']:,}원")
-                    db_sheet.update_cell(real_row_idx, 16, f"{pick_short['stop']:,}원")
-                
-                helper_snapshot = helper_sheet.get_all_values()
-                for h_idx, h_row in enumerate(helper_snapshot, start=1):
-                    if len(h_row) > 1 and str(h_row[1]).replace("'", "").strip().zfill(6) == code:
-                        helper_sheet.update_cell(h_idx, 10, short_summary)
-                        if pick_short:
-                            helper_sheet.update_cell(h_idx, 24, f"{pick_short['target']:,}원")
-                            helper_sheet.update_cell(h_idx, 25, f"{pick_short['stop']:,}원")
-                        break
-                time.sleep(3.5); continue
-            
-            if best_mid and code == best_mid['code']:
-                db_sheet.update_cell(real_row_idx, 10, mid_summary)
-                if pick_mid:
-                    db_sheet.update_cell(real_row_idx, 15, f"{pick_mid['target']:,}원")
-                    db_sheet.update_cell(real_row_idx, 16, f"{pick_mid['stop']:,}원")
-                
-                helper_snapshot = helper_sheet.get_all_values()
-                for h_idx, h_row in enumerate(helper_snapshot, start=1):
-                    if len(h_row) > 1 and str(h_row[1]).replace("'", "").strip().zfill(6) == code:
-                        helper_sheet.update_cell(h_idx, 10, mid_summary)
-                        if pick_mid:
-                            helper_sheet.update_cell(h_idx, 24, f"{pick_mid['target']:,}원")
-                            helper_sheet.update_cell(h_idx, 25, f"{pick_mid['stop']:,}원")
-                        break
-                time.sleep(3.5); continue
 
-            if best_long and code == best_long['code']:
-                db_sheet.update_cell(real_row_idx, 10, long_summary)
-                if pick_long:
-                    db_sheet.update_cell(real_row_idx, 15, f"{pick_long['target']:,}원")
-                    db_sheet.update_cell(real_row_idx, 16, f"{pick_long['stop']:,}원")
-                
-                helper_snapshot = helper_sheet.get_all_values()
-                for h_idx, h_row in enumerate(helper_snapshot, start=1):
-                    if len(h_row) > 1 and str(h_row[1]).replace("'", "").strip().zfill(6) == code:
-                        helper_sheet.update_cell(h_idx, 10, long_summary)
-                        if pick_long:
-                            helper_sheet.update_cell(h_idx, 24, f"{pick_long['target']:,}원")
-                            helper_sheet.update_cell(h_idx, 25, f"{pick_long['stop']:,}원")
-                        break
-                time.sleep(3.5); continue
-            
-            if not any(key in str(current_db_snapshot[real_row_idx-1][9]) for key in ["리포트 발송 완료", "리포트 작성 완료"]):
+            _pick_done = False
+            for _best, _pick, _summary in ((best_short, pick_short, short_summary),
+                                           (best_mid, pick_mid, mid_summary),
+                                           (best_long, pick_long, long_summary)):
+                if _best and code == _best['code']:
+                    _stage(code, _summary,
+                           f"{_pick['target']:,}원" if _pick else None,
+                           f"{_pick['stop']:,}원" if _pick else None)
+                    _pick_done = True
+                    break
+            if _pick_done:
+                continue
+
+            if code in db_cells:
+                continue
+            if not any(key in str(r_legacy[9]) for key in ["리포트 발송 완료", "리포트 작성 완료"]):
                 curr_p = r_legacy[3] if len(r_legacy) > 3 else ''
                 tajeom_badge = r_legacy[8] if len(r_legacy) > 8 else ''
                 sugeup = r_legacy[11] if len(r_legacy) > 11 else ''
@@ -1390,22 +1365,23 @@ try:
                     if target_val is None:
                         print(f"⚠️ [브리핑 목표가·손절가 무효 — 시스템 기준가 유지] 1종목: {_lv['issues']}")
                     
-                    db_sheet.update_cell(real_row_idx, 10, briefing_text)
-                    if target_val is not None:
-                        db_sheet.update_cell(real_row_idx, 15, target_val)
-                        db_sheet.update_cell(real_row_idx, 16, stop_val)
-                    
-                    helper_snapshot = helper_sheet.get_all_values()
-                    for h_idx, h_row in enumerate(helper_snapshot, start=1):
-                        if len(h_row) > 1 and str(h_row[1]).replace("'", "").strip().zfill(6) == code:
-                            helper_sheet.update_cell(h_idx, 10, briefing_text)
-                            if target_val is not None:
-                                helper_sheet.update_cell(h_idx, 24, target_val)
-                                helper_sheet.update_cell(h_idx, 25, stop_val)
-                            break
-                    time.sleep(3.5)
+                    _stage(code, briefing_text, target_val, stop_val)
+                    time.sleep(3.5)          # 제미나이 호출 간격(시트 쓰기는 끝에서 한 번에)
                 except Exception as e:
                     print(f"[브리핑 1종목] 가격 에러 (건너뜀): {type(e).__name__}")
+
+    # 쓰기 직전에 다시 읽는다 — 스캐너가 그 사이 행을 옮겨도 코드로 행을 찾는다.
+    for _ws, _col, _cells, _label in ((db_sheet, 2, db_cells, "DB_스캐너"),
+                                      (helper_sheet, 1, helper_cells, "주가데이터_보조")):
+        if not _cells:
+            continue
+        _rows_now = sheets_write.call(_ws.get_all_values, label=f"{_label} 읽기")
+        _ups, _miss = sheets_write.plan_updates(_rows_now, _col, _cells)
+        if _ups:
+            sheets_write.call(_ws.batch_update, _ups, value_input_option="USER_ENTERED",
+                              label=f"{_label} 쓰기")
+        print(f"✅ [3단계] {_label} {len(_cells) - len(_miss)}종목 {len(_ups)}칸 batch_update 1회"
+              + (f" · 시트에 없는 종목 {len(_miss)}개 건너뜀" if _miss else ""))
  
     # ==========================================
     # 7. 가상계좌 업데이트
@@ -1418,7 +1394,8 @@ try:
         rows = hold_sheet.get_all_values()
         headers = ["종목명", "종목코드", "매입단가", "투자금액", "현재가", "수익률(%)", "편입일", "목표가", "손절가", "수동매도"]
         if len(rows) <= 1 or rows[0][0] != "종목명":
-            hold_sheet.clear(); hold_sheet.update(range_name="A1", values=[headers]); rows = [headers]
+            sheets_write.call(hold_sheet.clear, label="가상계좌_보유 비우기")
+            sheets_write.call(hold_sheet.update, range_name="A1", values=[headers], label="가상계좌_보유 머리글"); rows = [headers]
  
         new_rows, closed_rows = [], []
         for r in rows[1:]:
@@ -1462,10 +1439,16 @@ try:
             else:
                 new_rows.append([p['name'], f"'{p['code']}", p['curr'], 1000000, p['curr'], "0.00%", today, p['target'], p['stop'], ""])
  
-        hold_sheet.clear(); hold_sheet.update(range_name="A1", values=[headers] + new_rows, value_input_option="USER_ENTERED")
+        sheets_write.call(hold_sheet.clear, label="가상계좌_보유 비우기")
+        sheets_write.call(hold_sheet.update, range_name="A1", values=[headers] + new_rows,
+                          value_input_option="USER_ENTERED", label="가상계좌_보유 쓰기")
         if closed_rows:
-            if not closed_sheet.get_all_values(): closed_sheet.update(range_name="A1", values=[["종목명", "매입단가", "매도단가", "수익률", "매도일자", "결과"]])
-            for cr in closed_rows: closed_sheet.append_row(cr)
+            if not sheets_write.call(closed_sheet.get_all_values, label="가상계좌_종료 읽기"):
+                sheets_write.call(closed_sheet.update, range_name="A1", values=[["종목명", "매입단가", "매도단가", "수익률", "매도일자", "결과"]],
+                                  label="가상계좌_종료 머리글")
+            # 예전엔 행마다 append_row(쓰기 N회) — 한 번에 붙인다. 값 입력 방식은 append_row 기본값(RAW)과 같다.
+            sheets_write.call(closed_sheet.append_rows, closed_rows, value_input_option="RAW",
+                              label="가상계좌_종료 쓰기")
  
     update_portfolio([pick_short, pick_mid, pick_long])
  
@@ -1616,7 +1599,8 @@ try:
                 RECEIPT_STATE["ledger_expected"] = [str(r[0]) for r in new_rows]
                 for attempt in range(3):
                     try:
-                        bt_sheet.append_rows(pending, value_input_option="USER_ENTERED")
+                        sheets_write.call(bt_sheet.append_rows, pending, value_input_option="USER_ENTERED",
+                                          label="백테스트_로그 append")
                     except Exception as e:
                         print(f"⚠️ [리포트 채널 append 시도 {attempt + 1}/3 실패] {e}")
                         time.sleep(3)

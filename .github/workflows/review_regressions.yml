@@ -75,6 +75,7 @@ jobs:
           python hyeoks_sheet_probe.py --self-test
           python account_source_adapter.py --self-test
           python hyeoks_run_freeze.py --self-test
+          python sheets_write.py --self-test
           python test_tajeom.py
           # 🔴 2026-09-18 — 아래 8개는 자체검증이 있는데 CI 가 돌리지 않고 있었다.
           #    각자의 워크플로는 수동 dispatch 라서, 회귀가 나도 그 워크플로를
