@@ -1,0 +1,101 @@
+{
+ "code_sha": "266fb0b5",
+ "cycle_date": "2026-12-16",
+ "emitted_at": "2026-12-16T15:05:37.371818+09:00",
+ "fingerprint": "a419c5cb262b",
+ "kind": "scanner",
+ "payload": {
+  "ci_conclusion": "success",
+  "cycle_date_matches": true,
+  "expected_state": "reached",
+  "feature_store": {
+   "date": "2026-12-16",
+   "dropped": 0,
+   "fingerprint": "a419c5cb262b",
+   "rows": 813,
+   "run_id": "49731219843"
+  },
+  "features": {
+   "v1": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 41
+   },
+   "v2": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 41
+   },
+   "v3": {
+    "errors": 0,
+    "measured": true,
+    "out_of_range": 0,
+    "schema_reason": "",
+    "unparsable": 0,
+    "used": 461
+   }
+  },
+  "ledger": {
+   "expected_trade_ids": [
+    "d7f00d36d9ad2138",
+    "f3da936aa2e2887e",
+    "c536f53a703eafdf",
+    "e7089e4773ff4c59",
+    "e9c6fd196ebe8208",
+    "9a9deec240e86a87",
+    "0d74c3b58baeeab7",
+    "09fb7ebacdf32ce7",
+    "ae794757a855c652",
+    "e8ea6c0bfba17549"
+   ],
+   "expected_zero_reason": "",
+   "found_trade_ids": [
+    "d7f00d36d9ad2138",
+    "f3da936aa2e2887e",
+    "c536f53a703eafdf",
+    "e7089e4773ff4c59",
+    "e9c6fd196ebe8208",
+    "9a9deec240e86a87",
+    "0d74c3b58baeeab7",
+    "09fb7ebacdf32ce7",
+    "ae794757a855c652",
+    "e8ea6c0bfba17549"
+   ],
+   "id_hash": "hmac-sha256-16"
+  },
+  "rank_pool": {
+   "by_channel_dropped": {
+    "수급TOP2": 0,
+    "차트TOP2": 0
+   },
+   "candidates": {
+    "수급TOP2": 12,
+    "차트TOP2": 41
+   },
+   "date": "2026-12-16",
+   "expected_zero_reason": "",
+   "fingerprint": "a419c5cb262b",
+   "rows": 20,
+   "total_dropped": 0
+  },
+  "scanned": 813,
+  "telemetry": {
+   "by_feature": {},
+   "gate_blocking_total": 0,
+   "reasons": {},
+   "samples": {}
+  },
+  "theme_source": {
+   "failed": 0,
+   "requested": 20,
+   "status": "OK",
+   "success": 20
+  },
+  "today_str": "2026-12-16",
+  "v1_parse_errors": 0,
+  "v2_parse_errors": 0,
+  "v3_parse_errors": 0
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "49731219843"
+}
