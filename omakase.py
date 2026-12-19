@@ -1060,6 +1060,24 @@ def scanner_entries_today(bt_rows, today_str):
                and str(row[2]).strip() in SCANNER_ENTRY_CHANNELS)
 
 
+# 🔴 2026-12-19 (사용자 승인) — 대상 종목 목록을 다 못 읽은 회차는 그날 진입을 고정하지 않는다.
+#    12/17 15:01 실행은 수급_Raw 읽기가 구글 시트의 HTML 오류 페이지를 받아 평소 ~815종목 대신 31종목만 스캔했고,
+#    첫 적재 고정 규칙 때문에 그 축소 풀의 진입 10행이 그날 진입으로 굳었다. 전수조사 한 줄도 31종목으로 남았다.
+#    → 목록 읽기 실패이거나 스캔 수가 바닥 미만이면 전수조사 보존·15시 진입 적재를 건너뛰고 다음 회차에 맡긴다.
+#    EOD 창(15:00~15:29)에 회차가 3번이라 일시 오류는 다음 회차가 적재한다. 셋 다 축소면 그날은 진입이 없다
+#    (scanner 영수증도 없어 판정 FAIL — 축소 풀로 채우지 않고 결측을 그대로 드러낸다). 평소 스캔은 726~816종목.
+MIN_SCAN_FOR_ENTRY = 500
+
+
+def scan_universe_ok(raw_read_ok, scanned, minimum=MIN_SCAN_FOR_ENTRY):
+    """(진입 적재 가능, 사유). 대상 목록 읽기 실패나 스캔 수 미달이면 (False, 사유)."""
+    if not raw_read_ok:
+        return False, "수급_Raw 대상 목록 읽기 실패"
+    if scanned < minimum:
+        return False, f"스캔 {scanned}종목 < 바닥 {minimum}종목"
+    return True, ""
+
+
 # 프로그램 순매수 조회 실패 표시 — 실제 0.0억과 구분한다(analyze_single_stock 의 pgtr_ok).
 PROGRAM_UNKNOWN = "프로그램:미확인(조회 실패)"
 
@@ -2717,13 +2735,16 @@ def update_technical_data(df_theme, all_theme_map):
         except Exception as e: print(f"⚠️ [past_theme_map overall block Exception] {e}")
 
         target_names = set()
+        _universe_raw_ok = True  # 2026-12-19 — 읽기 실패면 그날 진입을 이 회차로 고정하지 않는다(scan_universe_ok)
         try:
             raw_data = doc.worksheet("수급_Raw").get_all_values()
             for row in raw_data[1:]:
                 if len(row) >= 7:
                     stock_name = str(row[-4]).strip()
                     if stock_name and stock_name not in ["#REF!", "로딩중...", "데이터대기", "FALSE"]: target_names.add(stock_name)
-        except Exception as e: print(f"⚠️ [target_names Raw Extraction Error] {e}")
+        except Exception as e:
+            _universe_raw_ok = False
+            print(f"⚠️ [target_names Raw Extraction Error] {e}")
 
         if not df_theme.empty:
             top_10_themes = df_theme[df_theme['순위'] <= 10]['종목명'].tolist()
@@ -2775,6 +2796,9 @@ def update_technical_data(df_theme, all_theme_map):
             executor.shutdown(wait=True)
 
         print(f"⏱️ 스캔 소요시간: {time.time() - scan_start:.1f}초 ({len(results)}/{len(target_dict)}개 종목 처리 완료)")
+        _universe_ok, _universe_why = scan_universe_ok(_universe_raw_ok, len(results))
+        if not _universe_ok:
+            print(f"🚫 [스캔 대상 축소] {_universe_why} — 이 회차는 전수조사 보존·15시 진입 적재를 하지 않는다(다음 회차에 맡긴다)")
 
         # 📊 타점 전수조사 — 과매도 태그가 '시장에 없었나' 대 '상위 20에 못 들었나'를 가른다.
         #    '전수'는 표본을 뽑지 않고 **스캔한 전 종목**을 센다는 뜻이다. 상위 20만 보면
@@ -2809,10 +2833,14 @@ def update_technical_data(df_theme, all_theme_map):
             # 📌 이 숫자는 지금까지 로그에만 있었고 로그는 만료된다. 하루 한 줄 남긴다.
             #    §3-2-1 의 ENVELOPE_BAND 를 켜면 이 값이 바뀌므로, **켜기 전 기준선**이
             #    없으면 전/후 비교가 성립하지 않는다. 기록 실패가 스캔을 죽이지 않는다.
-            _rec_ok, _rec_msg = scanner_census.record(
-                scanned=_scanned, price_pass=_price, price_tv_pass=_price_tv,
-                envelope_pass=_env, oversold=_over, knife_wait=_knife,
-                warning_market=bool(is_warning_market), kospi_rate=kospi_rate)
+            if _universe_ok:
+                _rec_ok, _rec_msg = scanner_census.record(
+                    scanned=_scanned, price_pass=_price, price_tv_pass=_price_tv,
+                    envelope_pass=_env, oversold=_over, knife_wait=_knife,
+                    warning_market=bool(is_warning_market), kospi_rate=kospi_rate)
+            else:
+                # 축소 풀의 숫자를 그날 기준선으로 남기지 않는다 — 다음 회차가 기록 창 안이면 그쪽이 남긴다
+                _rec_ok, _rec_msg = False, f"스캔 대상 축소({_universe_why})"
             if _rec_ok:
                 print(f"   🗂️ 전수조사 보존 — {_rec_msg}")
             elif _rec_msg.startswith("기록 실패"):
@@ -3398,6 +3426,11 @@ def update_technical_data(df_theme, all_theme_map):
                 if today_str not in _open_days:
                     is_eod_log_window = False
                     print(f"🚫 [휴장일 감지] {today_str}는 거래일이 아님(지수 일봉 없음) — 백테스트 진입 적재를 건너뜁니다.")
+            # 🛡️ 2026-12-19 [축소 풀 가드] 대상 목록을 다 못 읽은 회차는 첫 적재를 하지 않는다(scan_universe_ok).
+            #    첫 적재가 그날 진입을 고정하므로, 축소 풀로 적재하면 뒤 회차가 바로잡을 수 없다(12/17 31종목).
+            if is_eod_log_window and not _universe_ok:
+                is_eod_log_window = False
+                print(f"🚫 [스캔 대상 축소] {_universe_why} — 백테스트 진입 적재를 건너뜁니다(다음 EOD 회차가 적재).")
             new_rows = []
             # 순위 풀 계획은 EOD 블록 안에서 채워지고 append 성공 뒤에 쓰인다.
             # 두 지점의 들여쓰기가 달라 미정의 경로가 생길 수 있으므로 여기서 먼저 비운다.
