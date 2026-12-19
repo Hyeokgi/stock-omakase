@@ -1,0 +1,2 @@
+entry_date,channels,unaffected_channels,mark,reason,evidence,ledger_rows,analysis_effect,decision,recorded_at
+2026-12-17,차트TOP2|수급TOP2|랜덤2|랜덤2_배지,지수벤치_KOSPI|지수벤치_KOSDAQ,reduced_universe,15:01 회차 수급_Raw 읽기 실패(시트가 HTML 오류 응답) → 31종목만 스캔(평소 726~816) → 그 풀에서 첫 적재가 고정됨,data/receipts/2026-12-17/scanner-49988401307.json(scanned=31 · 원장 10건) · 같은 날 14:44 전수조사는 814종목,10(지수벤치 2 포함 · 영수증 기준),none — 분석에 포함한다(표시만),사용자 2026-12-19 '품질 표시만 붙여줘',2026-12-19
