@@ -1,6 +1,6 @@
 {
   "status": "verified",
-  "evidence": "krx-scheduled-2026h2-2027-v1 (checked_at=2026-12-13, scope=2026-08-01~2027-12-31) 예정 휴장 목록과 관측 거래일이 2026-08-28~2026-12-14 전 구간 일치(사람이 원인을 확인한 알려진 결손 1일 제외: 2026-11-09). 출처: https://www.kasi.re.kr/kor/post/newsMaterial/32031; https://regulation.krx.co.kr/contents/RGL/03/03020401/RGL03020401.jsp; https://m.korea.kr/briefing/pressReleaseView.do?newsId=156768474; https://astro.kasi.re.kr/kor/life/post/calendarData?year=2027",
+  "evidence": "krx-scheduled-2026h2-2027-v1 (checked_at=2026-12-13, scope=2026-08-01~2027-12-31) 예정 휴장 목록과 관측 거래일이 2026-08-28~2026-12-21 전 구간 일치(사람이 원인을 확인한 알려진 결손 1일 제외: 2026-11-09). 출처: https://www.kasi.re.kr/kor/post/newsMaterial/32031; https://regulation.krx.co.kr/contents/RGL/03/03020401/RGL03020401.jsp; https://m.korea.kr/briefing/pressReleaseView.do?newsId=156768474; https://astro.kasi.re.kr/kor/life/post/calendarData?year=2027",
   "sessions": [
     "2026-08-28",
     "2026-08-31",
@@ -74,7 +74,12 @@
     "2026-12-09",
     "2026-12-10",
     "2026-12-11",
-    "2026-12-14"
+    "2026-12-14",
+    "2026-12-15",
+    "2026-12-16",
+    "2026-12-17",
+    "2026-12-18",
+    "2026-12-21"
   ],
   "establishes": "예정 휴장 달력(외부 출처)과 관측 거래일이 일치한다",
   "known_gaps": [
