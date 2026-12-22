@@ -1,0 +1,99 @@
+{
+ "code_sha": "6a4582ad",
+ "cycle_date": "2026-12-22",
+ "emitted_at": "2026-12-22T15:05:44.217137+09:00",
+ "fingerprint": "7a3f95db0e46",
+ "kind": "scanner",
+ "payload": {
+  "ci_conclusion": "success",
+  "cycle_date_matches": true,
+  "expected_state": "reached",
+  "feature_store": {
+   "date": "2026-12-22",
+   "dropped": 0,
+   "fingerprint": "7a3f95db0e46",
+   "rows": 819,
+   "run_id": "50986268984"
+  },
+  "features": {
+   "v1": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 15
+   },
+   "v2": {
+    "errors": 0,
+    "measured": true,
+    "parsed": 15
+   },
+   "v3": {
+    "errors": 0,
+    "measured": true,
+    "out_of_range": 0,
+    "schema_reason": "",
+    "unparsable": 0,
+    "used": 481
+   }
+  },
+  "ledger": {
+   "expected_trade_ids": [
+    "535d21c5d5540e88",
+    "0c7cfcebd66b92d6",
+    "76761df1b9ed7ab9",
+    "3320b9832ba526b4",
+    "b40313e216f8f27d",
+    "9a9629e5b6839e4a",
+    "776113d93c696c6c",
+    "853f78b1cdf137d7",
+    "89b696350d32453b"
+   ],
+   "expected_zero_reason": "",
+   "found_trade_ids": [
+    "535d21c5d5540e88",
+    "0c7cfcebd66b92d6",
+    "76761df1b9ed7ab9",
+    "3320b9832ba526b4",
+    "b40313e216f8f27d",
+    "9a9629e5b6839e4a",
+    "776113d93c696c6c",
+    "853f78b1cdf137d7",
+    "89b696350d32453b"
+   ],
+   "id_hash": "hmac-sha256-16"
+  },
+  "rank_pool": {
+   "by_channel_dropped": {
+    "수급TOP2": 0,
+    "차트TOP2": 0
+   },
+   "candidates": {
+    "수급TOP2": 1,
+    "차트TOP2": 15
+   },
+   "date": "2026-12-22",
+   "expected_zero_reason": "",
+   "fingerprint": "7a3f95db0e46",
+   "rows": 11,
+   "total_dropped": 0
+  },
+  "scanned": 819,
+  "telemetry": {
+   "by_feature": {},
+   "gate_blocking_total": 0,
+   "reasons": {},
+   "samples": {}
+  },
+  "theme_source": {
+   "failed": 0,
+   "requested": 20,
+   "status": "OK",
+   "success": 20
+  },
+  "today_str": "2026-12-22",
+  "v1_parse_errors": 0,
+  "v2_parse_errors": 0,
+  "v3_parse_errors": 0
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "50986268984"
+}
