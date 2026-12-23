@@ -1,0 +1,34 @@
+{
+ "code_sha": "a4599e8a",
+ "cycle_date": "2026-12-23",
+ "emitted_at": "2026-12-23T22:17:37.798480+09:00",
+ "fingerprint": "7a3f95db0e46",
+ "kind": "consensus",
+ "payload": {
+  "attempted": 142,
+  "empty": 2,
+  "expected_state": "reached",
+  "failed": 115,
+  "preflight": [
+   {
+    "code": "005930",
+    "secs": 16.4,
+    "state": "ok",
+    "why": ""
+   },
+   {
+    "code": "000660",
+    "secs": 20.3,
+    "state": "ok",
+    "why": ""
+   }
+  ],
+  "preflight_ok": true,
+  "state": "DEGRADED",
+  "success": 25,
+  "targets": 195,
+  "unprocessed": 53
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "51330983118"
+}
