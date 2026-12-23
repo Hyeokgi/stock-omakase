@@ -60,3 +60,4 @@ cycle_date,run_id,source,verdict,fingerprint,ci_green,earnings_schema_ok,dart_co
 2026-12-17,49988206680+49988401307+50044320437+50051671321,cycle,FAIL,a419c5cb262b,Y,Y,N,Y,N,Y,Y,DEGRADED,"dart_complete:대상=200 허용합=198 {'hard_error': 0, 'circuit_breaker_unprocessed': 0, 'time_budget_unprocessed': 2} 미분류=0 본표차단=- 입력=ok; store_written:feature_store(행=31 버림=0) rank_pool(행=16 버림=0 후보={'수급TOP2': 6, '차트TOP2': 17}) 날짜=2026-12-17/2026-12-17 사이클일치=True 지문일치=True",stability-gate-v3
 2026-12-18,50236473533+50237980918+50287703883+50297425200,cycle,PASS,a419c5cb262b,Y,Y,Y,Y,Y,Y,Y,DEGRADED,,stability-gate-v3
 2026-12-21,50739461426+50739646379+50792563419+50799521088,cycle,PASS,7a3f95db0e46,Y,Y,Y,Y,Y,Y,Y,DEGRADED,,stability-gate-v3
+2026-12-22,50986049311+50986268984+51048147213+51056154078,cycle,PASS,7a3f95db0e46,Y,Y,Y,Y,Y,Y,Y,DEGRADED,,stability-gate-v3
