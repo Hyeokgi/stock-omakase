@@ -1,0 +1,34 @@
+{
+ "code_sha": "ceec2164",
+ "cycle_date": "2026-12-24",
+ "emitted_at": "2026-12-25T22:17:27.116358+09:00",
+ "fingerprint": "7a3f95db0e46",
+ "kind": "consensus",
+ "payload": {
+  "attempted": 152,
+  "empty": 5,
+  "expected_state": "reached",
+  "failed": 120,
+  "preflight": [
+   {
+    "code": "005930",
+    "secs": 16.8,
+    "state": "ok",
+    "why": ""
+   },
+   {
+    "code": "000660",
+    "secs": 16.5,
+    "state": "ok",
+    "why": ""
+   }
+  ],
+  "preflight_ok": true,
+  "state": "DEGRADED",
+  "success": 27,
+  "targets": 195,
+  "unprocessed": 43
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "51784273316"
+}
