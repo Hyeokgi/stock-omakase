@@ -1,62 +1,62 @@
 {
- "avgFetchMs": 642,
+ "avgFetchMs": 526,
  "completeness": {
   "검사탈락": 49,
-  "대상일없음": 12,
+  "대상일없음": 13,
   "완전": 1058,
   "짧은응답": 91
  },
  "covered": 1198,
  "failed": 0,
- "finishedAt": "2026-12-28T20:01:35+09:00",
- "maxFetchMs": 992,
- "missingTarget": 12,
+ "finishedAt": "2026-12-29T20:00:25+09:00",
+ "maxFetchMs": 934,
+ "missingTarget": 13,
  "nextPriorityResumeOffset": 0,
  "nextResumeOffset": 0,
  "notAttempted": 0,
- "p95FetchMs": 728,
- "plannedCodes": 1210,
- "priorityCodes": 650,
+ "p95FetchMs": 641,
+ "plannedCodes": 1211,
+ "priorityCodes": 656,
  "priorityResumeOffset": 0,
  "privateFiles": [
   {
-   "bytes": 2653131,
-   "driveId": "1mt5_IFNyGRBA1LCrDbOgewkm6bsxjR_O",
+   "bytes": 2647501,
+   "driveId": "1MtPt8z1oH1oFnWJoTN6DeEWH8QDD_Ksa",
    "error": "",
-   "name": "research_bars_2026-12-28_52278917555_part1of2.csv.gz",
-   "sha256": "d27ba66176ba31efe84b5f347497c9ff9e50821796957151490f10be62e0e2c6",
+   "name": "research_bars_2026-12-29_52504328292_part1of2.csv.gz",
+   "sha256": "3711ed066a1fa7889efc9a2b13013b762a6338cc260ff3c9b67a568a10248fef",
    "status": "접수"
   },
   {
-   "bytes": 2690567,
-   "driveId": "15v7es0LFn45XoHDPIKEpF_DvBOxdgh-y",
+   "bytes": 2691005,
+   "driveId": "1juoBP4qCNoOlD-pzr05pLsngBbjt1O89",
    "error": "",
-   "name": "research_bars_2026-12-28_52278917555_part2of2.csv.gz",
-   "sha256": "56e90254e4884a3337e226f6fd0788783ed7f394e77fa2d33a61c9660b5f73a8",
+   "name": "research_bars_2026-12-29_52504328292_part2of2.csv.gz",
+   "sha256": "149e251d32501fbb38ff5a6609ec00601381f279f76528f8eb4a1a86bf15dc7b",
    "status": "접수"
   },
   {
-   "bytes": 9556,
-   "driveId": "1OwQhN7n-nlLA1e5Rgq5VpANOGxhbNMW5",
+   "bytes": 9264,
+   "driveId": "1XlC9fRpOj9_CJZmQ5sVa-KYBXgQtdSiY",
    "error": "",
-   "name": "research_bars_2026-12-28_52278917555_status.json.gz",
-   "sha256": "c9c1604a87acdf0de4cad6712970055c941013813e4184d73256ae1bb39b0a93",
+   "name": "research_bars_2026-12-29_52504328292_status.json.gz",
+   "sha256": "9646871103e3d30e62e1f2925489304dde71b10bb93ce3d10961244d4c2a5e8b",
    "status": "접수"
   }
  ],
  "privateStatus": "보관 완료",
  "rejected": {
-  "0가격": 761
+  "0가격": 772
  },
- "requested": 1210,
- "responded": 1210,
+ "requested": 1211,
+ "responded": 1211,
  "resumeOffset": 0,
- "rowsStored": 346462,
- "runId": "52278917555",
- "startedAt": "2026-12-28T19:47:34+09:00",
- "stateCommit": "3099ae8",
+ "rowsStored": 346842,
+ "runId": "52504328292",
+ "startedAt": "2026-12-29T19:48:43+09:00",
+ "stateCommit": "7a81bd6",
  "status": "OK",
- "targetDay": "2026-12-28",
+ "targetDay": "2026-12-29",
  "unsettledSkipped": 0,
- "zeroVolume": 1636
+ "zeroVolume": 1634
 }
