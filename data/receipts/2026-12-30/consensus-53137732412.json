@@ -1,0 +1,34 @@
+{
+ "code_sha": "f0d8d991",
+ "cycle_date": "2026-12-30",
+ "emitted_at": "2027-01-01T21:23:07.957237+09:00",
+ "fingerprint": "7a3f95db0e46",
+ "kind": "consensus",
+ "payload": {
+  "attempted": 0,
+  "empty": 0,
+  "expected_state": "degraded",
+  "failed": 0,
+  "preflight": [
+   {
+    "code": "005930",
+    "secs": 26.1,
+    "state": "fail",
+    "why": "SourceError: Source unavailable: URLError: timed out"
+   },
+   {
+    "code": "000660",
+    "secs": 26.1,
+    "state": "fail",
+    "why": "SourceError: Source unavailable: URLError: timed out"
+   }
+  ],
+  "preflight_ok": false,
+  "state": "SKIPPED",
+  "success": 0,
+  "targets": 0,
+  "unprocessed": 0
+ },
+ "receipt_version": "receipt-v2",
+ "run_id": "53137732412"
+}
